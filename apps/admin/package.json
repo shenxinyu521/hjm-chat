@@ -1,0 +1,13 @@
+{
+  "name": "@hjm/admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HJM·CHAT v0.2 Web 管理后台占位",
+  "scripts": {
+    "typecheck": "pnpm run check:placeholder",
+    "lint": "pnpm run check:placeholder",
+    "test": "pnpm run check:placeholder",
+    "build": "pnpm run check:placeholder",
+    "check:placeholder": "node -e \"require('node:assert').ok(require('node:fs').readFileSync('README.md','utf8').includes(require('./package.json').name))\""
+  }
+}

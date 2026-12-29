@@ -1,0 +1,421 @@
+{
+  "blocks": [
+    {
+      "type": "thinking",
+      "id": "blk_1",
+      "summary": "已完成 2 次只读检查",
+      "steps": [ "read_config" ],
+      "collapsed": false
+    },
+    {
+      "type": "tool_call",
+      "id": "blk_2",
+      "name": "nginx.validate_diff",
+      "status": "succeeded",
+      "input_preview": "60s → 300s",
+      "output_preview": "syntax is ok"
+    },
+    { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" },
+    {
+      "type": "action_card",
+      "id": "blk_4",
+      "approval_id": "00000000-0000-4000-8000-000000000005",
+      "title": "配置调整",
+      "target": "节点 1",
+      "diff_preview": "-60s\n+300s",
+      "risk_level": "high",
+      "status": "pending",
+      "approve_label": "批准并执行",
+      "reject_label": "拒绝"
+    },
+    {
+      "type": "embed_card",
+      "id": "blk_5",
+      "title": "备忘.md",
+      "subtitle": "更新于 3 天前",
+      "badge": "本地 MCP"
+    }
+  ],
+  "ClientToServer": [
+    {
+      "type": "auth",
+      "req_id": "req1",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "access_token": "test-access" }
+    },
+    { "type": "ping", "ts": "2026-12-29T14:50:00Z", "payload": {} },
+    {
+      "type": "message.send",
+      "req_id": "req1",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "client_msg_id": "c1",
+        "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ]
+      }
+    },
+    {
+      "type": "conversation.sync",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "after_seq": 0,
+        "limit": 20
+      }
+    },
+    {
+      "type": "conversation.read",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "conversation_id": "00000000-0000-4000-8000-000000000002", "read_seq": 1 }
+    },
+    {
+      "type": "typing.update",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "conversation_id": "00000000-0000-4000-8000-000000000002", "is_typing": false }
+    },
+    {
+      "type": "approval.decide",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "approval_id": "00000000-0000-4000-8000-000000000005", "decision": "approved" }
+    }
+  ],
+  "ServerToClient": [
+    {
+      "type": "auth.ok",
+      "req_id": "req1",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "user": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "chat_test",
+          "email": "user@example.invalid",
+          "display_name": "Test",
+          "avatar_url": "",
+          "role": "owner",
+          "status": "active",
+          "created_at": "2026-12-29T14:50:00Z",
+          "updated_at": "2026-12-29T14:50:00Z"
+        },
+        "online_agents": [ "00000000-0000-4000-8000-000000000004" ]
+      }
+    },
+    { "type": "pong", "ts": "2026-12-29T14:50:00Z", "payload": {} },
+    {
+      "type": "error",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "code": "invalid_payload",
+        "message": "Invalid payload",
+        "details": { "field": "type" }
+      }
+    },
+    {
+      "type": "message.ack",
+      "req_id": "req1",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message_id": "00000000-0000-4000-8000-000000000003",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "client_msg_id": "c1",
+        "seq": 1
+      }
+    },
+    {
+      "type": "message.created",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "conversation_id": "00000000-0000-4000-8000-000000000002",
+          "seq": 1,
+          "sender_kind": "human",
+          "sender_id": "00000000-0000-4000-8000-000000000001",
+          "client_msg_id": "c1",
+          "reply_to_message_id": null,
+          "status": "final",
+          "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+          "plain_text": "建议调整超时时间。",
+          "created_at": "2026-12-29T14:50:00Z",
+          "updated_at": "2026-12-29T14:50:00Z"
+        }
+      }
+    },
+    {
+      "type": "message.stream.start",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message_id": "00000000-0000-4000-8000-000000000003",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "seq": 2,
+        "sender_kind": "agent",
+        "sender_id": "00000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "type": "message.stream.delta",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message_id": "00000000-0000-4000-8000-000000000003",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "block_id": "blk_3",
+        "op": "append_markdown",
+        "delta": "你好"
+      }
+    },
+    {
+      "type": "message.stream.delta",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message_id": "00000000-0000-4000-8000-000000000003",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "block_id": "blk_1",
+        "op": "upsert_block",
+        "block": {
+          "type": "thinking",
+          "id": "blk_1",
+          "summary": "已完成 2 次只读检查",
+          "steps": [ "read_config" ],
+          "collapsed": false
+        }
+      }
+    },
+    {
+      "type": "message.stream.end",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message_id": "00000000-0000-4000-8000-000000000003",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "status": "final",
+        "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+        "plain_text": "建议调整超时时间。"
+      }
+    },
+    {
+      "type": "conversation.sync.result",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "messages": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "conversation_id": "00000000-0000-4000-8000-000000000002",
+            "seq": 1,
+            "sender_kind": "human",
+            "sender_id": "00000000-0000-4000-8000-000000000001",
+            "client_msg_id": "c1",
+            "reply_to_message_id": null,
+            "status": "final",
+            "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+            "plain_text": "建议调整超时时间。",
+            "created_at": "2026-12-29T14:50:00Z",
+            "updated_at": "2026-12-29T14:50:00Z"
+          }
+        ],
+        "has_more": false
+      }
+    },
+    {
+      "type": "conversation.read.updated",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "actor_kind": "human",
+        "actor_id": "00000000-0000-4000-8000-000000000001",
+        "read_seq": 1
+      }
+    },
+    {
+      "type": "typing.updated",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "actor_kind": "human",
+        "actor_id": "00000000-0000-4000-8000-000000000001",
+        "is_typing": true
+      }
+    },
+    {
+      "type": "presence.updated",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "actor_kind": "human",
+        "actor_id": "00000000-0000-4000-8000-000000000001",
+        "online": false
+      }
+    },
+    {
+      "type": "approval.updated",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "approval": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "message_id": "00000000-0000-4000-8000-000000000003",
+          "conversation_id": "00000000-0000-4000-8000-000000000002",
+          "agent_id": "00000000-0000-4000-8000-000000000004",
+          "title": "配置调整",
+          "description": "",
+          "target": "节点 1",
+          "diff_preview": "",
+          "risk_level": "high",
+          "status": "approved",
+          "decided_by": "00000000-0000-4000-8000-000000000001",
+          "decided_at": "2026-12-29T14:50:00Z",
+          "expires_at": null,
+          "created_at": "2026-12-29T14:50:00Z"
+        }
+      }
+    }
+  ],
+  "AgentToServer": [
+    {
+      "type": "agent.auth",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "token": "hjm_ag_example_only" }
+    },
+    {
+      "type": "agent.hello",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "capabilities": {
+          "streaming": true,
+          "approvals": true,
+          "commands": [ { "name": "status", "description": "查看节点状态" } ]
+        }
+      }
+    },
+    { "type": "ping", "ts": "2026-12-29T14:50:00Z", "payload": {} },
+    {
+      "type": "stream.start",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "stream_id": "s1", "conversation_id": "00000000-0000-4000-8000-000000000002" }
+    },
+    {
+      "type": "stream.delta",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "stream_id": "s1",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "block_id": "blk_3",
+        "op": "append_markdown",
+        "delta": "你好"
+      }
+    },
+    {
+      "type": "stream.delta",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "stream_id": "s1",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "block_id": "blk_1",
+        "op": "upsert_block",
+        "block": {
+          "type": "thinking",
+          "id": "blk_1",
+          "summary": "已完成 2 次只读检查",
+          "steps": [ "read_config" ],
+          "collapsed": false
+        }
+      }
+    },
+    {
+      "type": "stream.end",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "stream_id": "s1",
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "status": "final",
+        "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+        "plain_text": "建议调整超时时间。"
+      }
+    },
+    {
+      "type": "message.send",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "client_msg_id": "agent-msg-1",
+        "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ]
+      }
+    },
+    {
+      "type": "approval.request",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "conversation_id": "00000000-0000-4000-8000-000000000002",
+        "client_msg_id": "agent-msg-2",
+        "title": "配置调整",
+        "risk_level": "high",
+        "payload": { "example": true }
+      }
+    }
+  ],
+  "ServerToAgent": [
+    {
+      "type": "agent.welcome",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "agent_id": "00000000-0000-4000-8000-000000000004" }
+    },
+    {
+      "type": "agent.kicked",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": { "reason": "revoked" }
+    },
+    { "type": "pong", "ts": "2026-12-29T14:50:00Z", "payload": {} },
+    {
+      "type": "error",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "code": "invalid_payload",
+        "message": "Invalid payload",
+        "details": { "field": "type" }
+      }
+    },
+    {
+      "type": "event.message",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "message": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "conversation_id": "00000000-0000-4000-8000-000000000002",
+          "seq": 1,
+          "sender_kind": "human",
+          "sender_id": "00000000-0000-4000-8000-000000000001",
+          "client_msg_id": "c1",
+          "reply_to_message_id": null,
+          "status": "final",
+          "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+          "plain_text": "建议调整超时时间。",
+          "created_at": "2026-12-29T14:50:00Z",
+          "updated_at": "2026-12-29T14:50:00Z"
+        },
+        "mentioned": true,
+        "context_messages": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "conversation_id": "00000000-0000-4000-8000-000000000002",
+            "seq": 1,
+            "sender_kind": "human",
+            "sender_id": "00000000-0000-4000-8000-000000000001",
+            "client_msg_id": "c1",
+            "reply_to_message_id": null,
+            "status": "final",
+            "blocks": [ { "type": "markdown", "id": "blk_3", "text": "建议调整超时时间。" } ],
+            "plain_text": "建议调整超时时间。",
+            "created_at": "2026-12-29T14:50:00Z",
+            "updated_at": "2026-12-29T14:50:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "type": "event.approval.decided",
+      "ts": "2026-12-29T14:50:00Z",
+      "payload": {
+        "approval_id": "00000000-0000-4000-8000-000000000005",
+        "decision": "approved",
+        "decided_by": "00000000-0000-4000-8000-000000000001",
+        "payload": { "example": true }
+      }
+    }
+  ]
+}

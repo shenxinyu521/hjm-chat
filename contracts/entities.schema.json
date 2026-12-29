@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.hjm.chat/v1/entities.schema.json",
+  "title": "HJM·CHAT v1 shared DTOs",
+  "description": "Named schemas shared by REST, client WebSocket and HAP. All times are RFC 3339. Integers are safe JavaScript integers.",
+  "$defs": {
+    "ActorKind": { "type": "string", "enum": [ "human", "agent" ] },
+    "SenderKind": { "type": "string", "enum": [ "human", "agent", "system" ] },
+    "Role": { "type": "string", "enum": [ "owner", "admin", "member" ] },
+    "UserStatus": { "type": "string", "enum": [ "active", "suspended" ] },
+    "RegistrationMode": { "type": "string", "enum": [ "open", "invite_only" ] },
+    "FriendshipStatus": { "type": "string", "enum": [ "pending", "accepted", "rejected", "blocked" ] },
+    "AgentMode": { "type": "string", "enum": [ "reverse_ws", "webhook", "local_mcp" ] },
+    "AgentStatus": { "type": "string", "enum": [ "active", "disabled", "revoked" ] },
+    "AgentContextPolicy": { "type": "string", "enum": [ "mention_only", "full_channel" ] },
+    "ConversationKind": { "type": "string", "enum": [ "dm", "group", "agent_dm" ] },
+    "MessageStatus": { "type": "string", "enum": [ "streaming", "final", "failed", "recalled" ] },
+    "StreamStatus": { "type": "string", "enum": [ "final", "failed" ] },
+    "ApprovalDecision": { "type": "string", "enum": [ "approved", "rejected" ] },
+    "ErrorDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "code", "message" ],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "details": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "APIError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "error" ],
+      "properties": { "error": { "$ref": "#/$defs/ErrorDetail" } }
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "actor_kind", "actor_id" ],
+      "properties": {
+        "actor_kind": { "$ref": "#/$defs/ActorKind" },
+        "actor_id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "PublicUser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "username", "display_name", "avatar_url" ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string", "pattern": "^[a-zA-Z0-9_]{3,32}$" },
+        "display_name": { "type": "string", "minLength": 1 },
+        "avatar_url": { "type": "string" }
+      }
+    },
+    "User": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "username",
+        "display_name",
+        "avatar_url",
+        "email",
+        "role",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string", "pattern": "^[a-zA-Z0-9_]{3,32}$" },
+        "display_name": { "type": "string", "minLength": 1 },
+        "avatar_url": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "$ref": "#/$defs/Role" },
+        "status": { "$ref": "#/$defs/UserStatus" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "RefreshSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "user_id", "device_name", "expires_at", "revoked_at", "created_at" ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "device_name": { "type": "string" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "revoked_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "InviteCode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "code", "created_by", "max_uses", "used_count", "expires_at", "created_at" ],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "created_by": { "type": "string", "format": "uuid" },
+        "max_uses": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "used_count": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "expires_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SystemSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "key", "value", "updated_by", "updated_at" ],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "value": { "type": "object", "additionalProperties": true },
+        "updated_by": { "type": [ "string", "null" ], "format": "uuid" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "RegistrationSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "mode" ],
+      "properties": { "mode": { "$ref": "#/$defs/RegistrationMode" } }
+    },
+    "SystemSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "registration_mode" ],
+      "properties": { "registration_mode": { "$ref": "#/$defs/RegistrationSetting" } }
+    },
+    "Friendship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "requester_id", "addressee_id", "status", "created_at", "updated_at" ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "requester_id": { "type": "string", "format": "uuid" },
+        "addressee_id": { "type": "string", "format": "uuid" },
+        "status": { "$ref": "#/$defs/FriendshipStatus" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FriendRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "friendship", "requester", "addressee" ],
+      "properties": {
+        "friendship": { "$ref": "#/$defs/Friendship" },
+        "requester": { "$ref": "#/$defs/PublicUser" },
+        "addressee": { "$ref": "#/$defs/PublicUser" }
+      }
+    },
+    "AgentCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "name", "description" ],
+      "properties": { "name": { "type": "string", "minLength": 1 }, "description": { "type": "string" } }
+    },
+    "AgentCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "streaming": { "type": "boolean" },
+        "approvals": { "type": "boolean" },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/AgentCommand" } }
+      }
+    },
+    "Agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner_user_id",
+        "handle",
+        "display_name",
+        "description",
+        "avatar_url",
+        "mode",
+        "status",
+        "capabilities",
+        "token_prefix",
+        "last_seen_at",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "owner_user_id": { "type": "string", "format": "uuid" },
+        "handle": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "display_name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "avatar_url": { "type": "string" },
+        "mode": { "$ref": "#/$defs/AgentMode" },
+        "status": { "$ref": "#/$defs/AgentStatus" },
+        "capabilities": { "$ref": "#/$defs/AgentCapabilities" },
+        "token_prefix": { "type": "string", "minLength": 1 },
+        "last_seen_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ConversationMember": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversation_id",
+        "actor_kind",
+        "actor_id",
+        "role",
+        "agent_context_policy",
+        "last_read_seq",
+        "joined_at"
+      ],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "actor_kind": { "$ref": "#/$defs/ActorKind" },
+        "actor_id": { "type": "string", "format": "uuid" },
+        "role": { "$ref": "#/$defs/Role" },
+        "agent_context_policy": { "$ref": "#/$defs/AgentContextPolicy" },
+        "last_read_seq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "joined_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Conversation": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": { "properties": { "kind": { "const": "group" } } },
+      "then": { "properties": { "direct_key": { "type": "null" } } },
+      "else": { "properties": { "direct_key": { "type": "string", "minLength": 1 } } },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "avatar_url",
+        "direct_key",
+        "created_by",
+        "last_seq",
+        "last_message_at",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "kind": { "$ref": "#/$defs/ConversationKind" },
+        "title": { "type": "string" },
+        "avatar_url": { "type": "string" },
+        "direct_key": { "type": [ "string", "null" ] },
+        "created_by": { "type": "string", "format": "uuid" },
+        "last_seq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "last_message_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/ConversationMember" } }
+      }
+    },
+    "Message": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": { "properties": { "sender_kind": { "enum": [ "human", "agent" ] } } },
+      "then": { "properties": { "sender_id": { "type": "string" } } },
+      "required": [
+        "id",
+        "conversation_id",
+        "seq",
+        "sender_kind",
+        "sender_id",
+        "client_msg_id",
+        "reply_to_message_id",
+        "status",
+        "blocks",
+        "plain_text",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "sender_kind": { "$ref": "#/$defs/SenderKind" },
+        "sender_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "client_msg_id": { "type": [ "string", "null" ], "minLength": 1 },
+        "reply_to_message_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "status": { "$ref": "#/$defs/MessageStatus" },
+        "blocks": { "$ref": "./blocks.schema.json" },
+        "plain_text": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "enum": [ "approved", "rejected" ] } } },
+      "then": { "properties": { "decided_by": { "type": "string" }, "decided_at": { "type": "string" } } },
+      "else": { "properties": { "decided_by": { "type": "null" }, "decided_at": { "type": "null" } } },
+      "required": [
+        "id",
+        "message_id",
+        "conversation_id",
+        "agent_id",
+        "title",
+        "description",
+        "target",
+        "diff_preview",
+        "risk_level",
+        "status",
+        "decided_by",
+        "decided_at",
+        "expires_at",
+        "created_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "message_id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "agent_id": { "type": "string", "format": "uuid" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "target": { "type": "string" },
+        "diff_preview": { "type": "string" },
+        "risk_level": { "$ref": "./blocks.schema.json#/$defs/RiskLevel" },
+        "status": { "$ref": "./blocks.schema.json#/$defs/ApprovalStatus" },
+        "decided_by": { "type": [ "string", "null" ], "format": "uuid" },
+        "decided_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "expires_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "description": "Public approval. The private Agent payload is returned only through HAP."
+    },
+    "AgentApproval": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "enum": [ "approved", "rejected" ] } } },
+      "then": { "properties": { "decided_by": { "type": "string" }, "decided_at": { "type": "string" } } },
+      "else": { "properties": { "decided_by": { "type": "null" }, "decided_at": { "type": "null" } } },
+      "required": [
+        "id",
+        "message_id",
+        "conversation_id",
+        "agent_id",
+        "title",
+        "description",
+        "target",
+        "diff_preview",
+        "risk_level",
+        "status",
+        "decided_by",
+        "decided_at",
+        "expires_at",
+        "created_at",
+        "payload"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "message_id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "agent_id": { "type": "string", "format": "uuid" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "target": { "type": "string" },
+        "diff_preview": { "type": "string" },
+        "risk_level": { "$ref": "./blocks.schema.json#/$defs/RiskLevel" },
+        "status": { "$ref": "./blocks.schema.json#/$defs/ApprovalStatus" },
+        "decided_by": { "type": [ "string", "null" ], "format": "uuid" },
+        "decided_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "expires_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "payload": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "AuditLog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "actor_kind",
+        "actor_id",
+        "action",
+        "target_type",
+        "target_id",
+        "metadata",
+        "ip_address",
+        "created_at"
+      ],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "actor_kind": { "$ref": "#/$defs/SenderKind" },
+        "actor_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "action": { "type": "string", "minLength": 1 },
+        "target_type": { "type": "string", "minLength": 1 },
+        "target_id": { "type": "string", "minLength": 1 },
+        "metadata": { "type": "object", "additionalProperties": true },
+        "ip_address": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "EmptyPayload": { "type": "object", "additionalProperties": false, "properties": {} },
+    "MessageSendPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "conversation_id", "client_msg_id", "blocks" ],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "client_msg_id": { "type": "string", "minLength": 1 },
+        "reply_to_message_id": { "type": "string", "format": "uuid" },
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "./blocks.schema.json#/$defs/RichBlock" },
+          "minItems": 1
+        },
+        "plain_text": { "type": "string" }
+      }
+    }
+  }
+}

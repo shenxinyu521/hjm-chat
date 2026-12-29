@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.hjm.chat/v1/blocks.schema.json",
+  "title": "MessageBlocks",
+  "description": "An ordered list. A stream may start empty. A message.send must supply at least one block.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/RichBlock" },
+  "$defs": {
+    "ToolCallStatus": { "type": "string", "enum": [ "pending", "running", "succeeded", "failed" ] },
+    "RiskLevel": { "type": "string", "enum": [ "low", "medium", "high" ] },
+    "ApprovalStatus": { "type": "string", "enum": [ "pending", "approved", "rejected", "expired" ] },
+    "MarkdownBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "type", "id", "text" ],
+      "properties": {
+        "type": { "type": "string", "const": "markdown" },
+        "id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string" }
+      }
+    },
+    "ThinkingBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "type", "id", "summary" ],
+      "properties": {
+        "type": { "type": "string", "const": "thinking" },
+        "id": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string" },
+        "steps": { "type": "array", "items": { "type": "string" } },
+        "collapsed": { "type": "boolean" }
+      }
+    },
+    "ToolCallBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "type", "id", "name", "status" ],
+      "properties": {
+        "type": { "type": "string", "const": "tool_call" },
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/$defs/ToolCallStatus" },
+        "input_preview": { "type": "string" },
+        "output_preview": { "type": "string" }
+      }
+    },
+    "ActionCardBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "type", "id", "approval_id", "title", "risk_level", "status" ],
+      "properties": {
+        "type": { "type": "string", "const": "action_card" },
+        "id": { "type": "string", "minLength": 1 },
+        "approval_id": { "type": "string", "format": "uuid" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "target": { "type": "string" },
+        "diff_preview": { "type": "string" },
+        "risk_level": { "$ref": "#/$defs/RiskLevel" },
+        "status": { "$ref": "#/$defs/ApprovalStatus" },
+        "approve_label": { "type": "string", "minLength": 1 },
+        "reject_label": { "type": "string", "minLength": 1 }
+      }
+    },
+    "EmbedCardBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "type", "id", "title" ],
+      "properties": {
+        "type": { "type": "string", "const": "embed_card" },
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": { "type": "string" },
+        "badge": { "type": "string" }
+      }
+    },
+    "RichBlock": {
+      "oneOf": [
+        { "$ref": "#/$defs/MarkdownBlock" },
+        { "$ref": "#/$defs/ThinkingBlock" },
+        { "$ref": "#/$defs/ToolCallBlock" },
+        { "$ref": "#/$defs/ActionCardBlock" },
+        { "$ref": "#/$defs/EmbedCardBlock" }
+      ]
+    }
+  }
+}

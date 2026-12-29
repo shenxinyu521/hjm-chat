@@ -1,0 +1,992 @@
+openapi: "3.1.0"
+info:
+  title: HJM·CHAT REST
+  version: "0.1.0"
+  description: Stage 0 freezes the v1 contract. Only healthz is served in Stage 0. Admin operations require owner or admin and are audited.
+security: [{ bearerAuth: [] }]
+paths:
+  /api/v1/healthz:
+    get:
+      operationId: healthz
+      tags: [healthz]
+      summary: Check database connectivity
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+        '503':
+          description: Database unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APIError" }
+              example: { error: { code: db_unavailable, message: Database unavailable } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a user and open a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Open a session with username or email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/refresh:
+    post:
+      operationId: refresh
+      tags: [auth]
+      summary: Renew a session with its refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Revoke the supplied refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogoutRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get the authenticated user
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/search:
+    get:
+      operationId: searchUsers
+      tags: [users]
+      summary: Find users by name
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchUsersResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends:
+    get:
+      operationId: listFriends
+      tags: [friends]
+      summary: List accepted friends
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListFriendsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/requests:
+    get:
+      operationId: listFriendRequests
+      tags: [friends]
+      summary: List friend requests
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListFriendRequestsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createFriendRequest
+      tags: [friends]
+      summary: Request friendship
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateFriendRequest" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FriendshipResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/requests/{id}/accept:
+    post:
+      operationId: acceptFriendRequest
+      tags: [friends]
+      summary: Accept a friend request
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FriendshipResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/requests/{id}/reject:
+    post:
+      operationId: rejectFriendRequest
+      tags: [friends]
+      summary: Reject a friend request
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FriendshipResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations:
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: List conversations
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListConversationsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/dm:
+    post:
+      operationId: createDM
+      tags: [conversations]
+      summary: Find or create a direct chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDMRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/agent-dm:
+    post:
+      operationId: createAgentDM
+      tags: [conversations]
+      summary: Find or create a direct chat with an Agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAgentDMRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/group:
+    post:
+      operationId: createGroup
+      tags: [conversations]
+      summary: Create a group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateGroupRequest" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/members:
+    post:
+      operationId: addMembers
+      tags: [conversations]
+      summary: Add conversation members
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddMembersRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MembersResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/members/{actorKind}/{actorId}:
+    delete:
+      operationId: removeMember
+      tags: [conversations]
+      summary: Remove a conversation member
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: actorKind, in: path, required: true, schema: { $ref: "#/components/schemas/ActorKind" } }
+        - { name: actorId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/members/agent/{agentId}/policy:
+    patch:
+      operationId: updateAgentPolicy
+      tags: [conversations]
+      summary: Set an Agent's context policy
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAgentPolicyRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/messages:
+    get:
+      operationId: listMessages
+      tags: [conversations]
+      summary: Read messages in ascending sequence order within exclusive bounds
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: after_seq, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+        - { name: before_seq, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 9007199254740991 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListMessagesResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: sendMessage
+      tags: [conversations]
+      summary: Send a message or return its previous result by client_msg_id
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendMessageRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List visible Agents
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListAgentsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAgent
+      tags: [agents]
+      summary: Create an Agent and issue its first token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAgentRequest" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTokenResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/agents/{id}:
+    patch:
+      operationId: updateAgent
+      tags: [agents]
+      summary: Edit an Agent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAgentRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgent
+      tags: [agents]
+      summary: Delete an Agent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/agents/{id}/rotate-token:
+    post:
+      operationId: rotateAgentToken
+      tags: [agents]
+      summary: Invalidate the old token and issue a new one
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTokenResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/approvals/{id}/decide:
+    post:
+      operationId: decideApproval
+      tags: [approvals]
+      summary: Record a human member's decision before expiry
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideApprovalRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/overview:
+    get:
+      operationId: adminOverview
+      tags: [admin]
+      summary: Read platform counters
+      x-required-roles: [owner, admin]
+      x-audit: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOverviewResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users:
+    get:
+      operationId: adminListUsers
+      tags: [admin]
+      summary: List users
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 1 } }
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/UserStatus" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminListUsersResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{id}/status:
+    patch:
+      operationId: updateUserStatus
+      tags: [admin]
+      summary: Suspend or reactivate a user
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserStatusRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/invites:
+    get:
+      operationId: adminListInvites
+      tags: [admin]
+      summary: List invitation codes
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminListInvitesResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createInvite
+      tags: [admin]
+      summary: Create an invitation code
+      x-required-roles: [owner, admin]
+      x-audit: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateInviteRequest" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InviteResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/agents:
+    get:
+      operationId: adminListAgents
+      tags: [admin]
+      summary: List Agents
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/AgentStatus" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminListAgentsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/agents/{id}/revoke:
+    post:
+      operationId: revokeAgent
+      tags: [admin]
+      summary: Revoke the token and disconnect the Agent
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/audit-logs:
+    get:
+      operationId: adminListAuditLogs
+      tags: [admin]
+      summary: Read the audit trail
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: actor_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: action, in: query, required: false, schema: { type: string, minLength: 1 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminListAuditLogsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/settings:
+    get:
+      operationId: getSettings
+      tags: [admin]
+      summary: Read system settings
+      x-required-roles: [owner, admin]
+      x-audit: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateSettings
+      tags: [admin]
+      summary: Update registration policy
+      x-required-roles: [owner, admin]
+      x-audit: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateSettingsRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes: { bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT } }
+  responses:
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/APIError" }
+  schemas:
+    ActorKind: { $ref: "./entities.schema.json#/$defs/ActorKind" }
+    SenderKind: { $ref: "./entities.schema.json#/$defs/SenderKind" }
+    Role: { $ref: "./entities.schema.json#/$defs/Role" }
+    UserStatus: { $ref: "./entities.schema.json#/$defs/UserStatus" }
+    RegistrationMode: { $ref: "./entities.schema.json#/$defs/RegistrationMode" }
+    FriendshipStatus: { $ref: "./entities.schema.json#/$defs/FriendshipStatus" }
+    AgentMode: { $ref: "./entities.schema.json#/$defs/AgentMode" }
+    AgentStatus: { $ref: "./entities.schema.json#/$defs/AgentStatus" }
+    AgentContextPolicy: { $ref: "./entities.schema.json#/$defs/AgentContextPolicy" }
+    ConversationKind: { $ref: "./entities.schema.json#/$defs/ConversationKind" }
+    MessageStatus: { $ref: "./entities.schema.json#/$defs/MessageStatus" }
+    StreamStatus: { $ref: "./entities.schema.json#/$defs/StreamStatus" }
+    ApprovalDecision: { $ref: "./entities.schema.json#/$defs/ApprovalDecision" }
+    ErrorDetail: { $ref: "./entities.schema.json#/$defs/ErrorDetail" }
+    APIError: { $ref: "./entities.schema.json#/$defs/APIError" }
+    Actor: { $ref: "./entities.schema.json#/$defs/Actor" }
+    PublicUser: { $ref: "./entities.schema.json#/$defs/PublicUser" }
+    User: { $ref: "./entities.schema.json#/$defs/User" }
+    RefreshSession: { $ref: "./entities.schema.json#/$defs/RefreshSession" }
+    InviteCode: { $ref: "./entities.schema.json#/$defs/InviteCode" }
+    SystemSetting: { $ref: "./entities.schema.json#/$defs/SystemSetting" }
+    RegistrationSetting: { $ref: "./entities.schema.json#/$defs/RegistrationSetting" }
+    SystemSettings: { $ref: "./entities.schema.json#/$defs/SystemSettings" }
+    Friendship: { $ref: "./entities.schema.json#/$defs/Friendship" }
+    FriendRequest: { $ref: "./entities.schema.json#/$defs/FriendRequest" }
+    AgentCommand: { $ref: "./entities.schema.json#/$defs/AgentCommand" }
+    AgentCapabilities: { $ref: "./entities.schema.json#/$defs/AgentCapabilities" }
+    Agent: { $ref: "./entities.schema.json#/$defs/Agent" }
+    ConversationMember: { $ref: "./entities.schema.json#/$defs/ConversationMember" }
+    Conversation: { $ref: "./entities.schema.json#/$defs/Conversation" }
+    Message: { $ref: "./entities.schema.json#/$defs/Message" }
+    Approval: { $ref: "./entities.schema.json#/$defs/Approval" }
+    AgentApproval: { $ref: "./entities.schema.json#/$defs/AgentApproval" }
+    AuditLog: { $ref: "./entities.schema.json#/$defs/AuditLog" }
+    RichBlock: { $ref: "./blocks.schema.json#/$defs/RichBlock" }
+    MessageBlocks: { $ref: "./blocks.schema.json" }
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, db]
+      properties:
+        status: { type: string, const: ok }
+        db: { type: string, const: ok }
+    AckResponse:
+      type: object
+      additionalProperties: false
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [username, email, password, display_name]
+      properties:
+        username: { type: string, pattern: "^[a-zA-Z0-9_]{3,32}$" }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 1 }
+        display_name: { type: string, minLength: 1 }
+        invite_code: { type: string, minLength: 1 }
+        device_name: { type: string }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier, password]
+      properties:
+        identifier: { type: string, minLength: 1, description: Username or email address. }
+        password: { type: string, minLength: 1 }
+        device_name: { type: string }
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string, minLength: 1 }
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string, minLength: 1 }
+    AuthResponse:
+      type: object
+      additionalProperties: false
+      required: [user, access_token, refresh_token, expires_at]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        access_token: { type: string, minLength: 1 }
+        refresh_token: { type: string, minLength: 1 }
+        expires_at: { type: string, format: date-time }
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [user]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+    SearchUsersResponse:
+      type: object
+      additionalProperties: false
+      required: [users]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/PublicUser" } }
+    ListFriendsResponse:
+      type: object
+      additionalProperties: false
+      required: [friends]
+      properties:
+        friends: { type: array, items: { $ref: "#/components/schemas/PublicUser" } }
+    ListFriendRequestsResponse:
+      type: object
+      additionalProperties: false
+      required: [requests]
+      properties:
+        requests: { type: array, items: { $ref: "#/components/schemas/FriendRequest" } }
+    CreateFriendRequest:
+      type: object
+      additionalProperties: false
+      required: [addressee_id]
+      properties:
+        addressee_id: { type: string, format: uuid }
+    FriendshipResponse:
+      type: object
+      additionalProperties: false
+      required: [friendship]
+      properties:
+        friendship: { $ref: "#/components/schemas/Friendship" }
+    ListConversationsResponse:
+      type: object
+      additionalProperties: false
+      required: [conversations]
+      properties:
+        conversations: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+    CreateDMRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id]
+      properties:
+        user_id: { type: string, format: uuid }
+    CreateAgentDMRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_id]
+      properties:
+        agent_id: { type: string, format: uuid }
+    CreateGroupRequest:
+      type: object
+      additionalProperties: false
+      required: [title, members]
+      properties:
+        title: { type: string, minLength: 1 }
+        members: { type: array, items: { $ref: "#/components/schemas/Actor" }, minItems: 1 }
+        avatar_url: { type: string }
+    ConversationResponse:
+      type: object
+      additionalProperties: false
+      required: [conversation]
+      properties:
+        conversation: { $ref: "#/components/schemas/Conversation" }
+    AddMembersRequest:
+      type: object
+      additionalProperties: false
+      required: [members]
+      properties:
+        members: { type: array, items: { $ref: "#/components/schemas/Actor" }, minItems: 1 }
+    MembersResponse:
+      type: object
+      additionalProperties: false
+      required: [members]
+      properties:
+        members: { type: array, items: { $ref: "#/components/schemas/ConversationMember" } }
+    UpdateAgentPolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_context_policy]
+      properties:
+        agent_context_policy: { $ref: "#/components/schemas/AgentContextPolicy" }
+    MemberResponse:
+      type: object
+      additionalProperties: false
+      required: [member]
+      properties:
+        member: { $ref: "#/components/schemas/ConversationMember" }
+    ListMessagesResponse:
+      type: object
+      additionalProperties: false
+      required: [messages, has_more]
+      properties:
+        messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
+        has_more: { type: boolean }
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [client_msg_id, blocks]
+      properties:
+        client_msg_id: { type: string, minLength: 1 }
+        reply_to_message_id: { type: string, format: uuid }
+        blocks: { type: array, items: { $ref: "#/components/schemas/RichBlock" }, minItems: 1 }
+        plain_text: { type: string }
+    MessageResponse:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { $ref: "#/components/schemas/Message" }
+    ListAgentsResponse:
+      type: object
+      additionalProperties: false
+      required: [agents]
+      properties:
+        agents: { type: array, items: { $ref: "#/components/schemas/Agent" } }
+    CreateAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [handle, display_name]
+      properties:
+        handle: { type: string, pattern: "^[a-z0-9-]+$" }
+        display_name: { type: string, minLength: 1 }
+        description: { type: string }
+        avatar_url: { type: string }
+        mode: { $ref: "#/components/schemas/AgentMode" }
+        capabilities: { $ref: "#/components/schemas/AgentCapabilities" }
+    AgentTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [agent, token]
+      properties:
+        agent: { $ref: "#/components/schemas/Agent" }
+        token: { type: string, pattern: "^hjm_ag_[A-Za-z0-9_-]+$" }
+      description: "Token is returned in plaintext once, only at creation or rotation."
+    UpdateAgentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name: { type: string, minLength: 1 }
+        description: { type: string }
+        avatar_url: { type: string }
+        capabilities: { $ref: "#/components/schemas/AgentCapabilities" }
+        status: { type: string, enum: [active, disabled] }
+      minProperties: 1
+    AgentResponse:
+      type: object
+      additionalProperties: false
+      required: [agent]
+      properties:
+        agent: { $ref: "#/components/schemas/Agent" }
+    DecideApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { $ref: "#/components/schemas/ApprovalDecision" }
+    ApprovalResponse:
+      type: object
+      additionalProperties: false
+      required: [approval]
+      properties:
+        approval: { $ref: "#/components/schemas/Approval" }
+    AdminOverviewResponse:
+      type: object
+      additionalProperties: false
+      required: [user_count, online_connections, online_agents, messages_today]
+      properties:
+        user_count: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        online_connections: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        online_agents: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        messages_today: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    AdminListUsersResponse:
+      type: object
+      additionalProperties: false
+      required: [users, total]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/User" } }
+        total: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    UpdateUserStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/UserStatus" }
+    UserResponse:
+      type: object
+      additionalProperties: false
+      required: [user]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+    AdminListInvitesResponse:
+      type: object
+      additionalProperties: false
+      required: [invites, total]
+      properties:
+        invites: { type: array, items: { $ref: "#/components/schemas/InviteCode" } }
+        total: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    CreateInviteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        max_uses: { type: integer, minimum: 1, maximum: 2147483647 }
+        expires_at: { type: string, format: date-time }
+    InviteResponse:
+      type: object
+      additionalProperties: false
+      required: [invite]
+      properties:
+        invite: { $ref: "#/components/schemas/InviteCode" }
+    AdminListAgentsResponse:
+      type: object
+      additionalProperties: false
+      required: [agents, total]
+      properties:
+        agents: { type: array, items: { $ref: "#/components/schemas/Agent" } }
+        total: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    AdminListAuditLogsResponse:
+      type: object
+      additionalProperties: false
+      required: [logs, total]
+      properties:
+        logs: { type: array, items: { $ref: "#/components/schemas/AuditLog" } }
+        total: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    UpdateSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [registration_mode]
+      properties:
+        registration_mode: { $ref: "#/components/schemas/RegistrationSetting" }
+    SettingsResponse:
+      type: object
+      additionalProperties: false
+      required: [settings]
+      properties:
+        settings: { $ref: "#/components/schemas/SystemSettings" }

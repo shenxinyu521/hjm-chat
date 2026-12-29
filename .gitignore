@@ -1,0 +1,46 @@
+# OS & Editor
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Node / pnpm / Turbo / Vite
+node_modules/
+.pnpm-store/
+.turbo/
+dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Go
+apps/server/bin/
+apps/server/tmp/
+*.out
+*.test
+
+# Rust / Tauri
+target/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/schemas/
+
+# Local Data & Logs
+*.log
+*.sqlite
+*.sqlite3
+*.db
+.data/
+.worktrees/

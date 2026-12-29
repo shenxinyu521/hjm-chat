@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.hjm.chat/v1/ws-agent.schema.json",
+  "title": "AgentWsFrame",
+  "description": "/ws/agent, HAP v1. Use Authorization: Bearer hjm_ag_<token> on Upgrade or send agent.auth first. stream_id is the Agent's idempotency key within the conversation. agent.kicked precedes close.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [ "type", "ts", "payload" ],
+  "properties": {
+    "type": { "type": "string", "minLength": 1 },
+    "req_id": { "type": "string", "minLength": 1 },
+    "ts": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  },
+  "oneOf": [
+    {
+      "title": "AgentToServer",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "agent.auth" },
+            "payload": { "$ref": "#/$defs/AgentAuthPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "agent.hello" },
+            "payload": { "$ref": "#/$defs/AgentHelloPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "ping" },
+            "payload": { "$ref": "./entities.schema.json#/$defs/EmptyPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "stream.start" },
+            "payload": { "$ref": "#/$defs/StreamStartPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "stream.delta" },
+            "payload": { "$ref": "#/$defs/StreamDeltaPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "stream.end" },
+            "payload": { "$ref": "#/$defs/StreamEndPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "message.send" },
+            "payload": { "$ref": "./entities.schema.json#/$defs/MessageSendPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "approval.request" },
+            "payload": { "$ref": "#/$defs/ApprovalRequestPayload" }
+          }
+        }
+      ]
+    },
+    {
+      "title": "ServerToAgent",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "agent.welcome" },
+            "payload": { "$ref": "#/$defs/AgentWelcomePayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "agent.kicked" },
+            "payload": { "$ref": "#/$defs/AgentKickedPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "pong" },
+            "payload": { "$ref": "./entities.schema.json#/$defs/EmptyPayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "error" },
+            "payload": { "$ref": "./entities.schema.json#/$defs/ErrorDetail" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "event.message" },
+            "payload": { "$ref": "#/$defs/EventMessagePayload" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "const": "event.approval.decided" },
+            "payload": { "$ref": "#/$defs/EventApprovalDecidedPayload" }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "AgentAuthPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "token" ],
+      "properties": { "token": { "type": "string", "pattern": "^hjm_ag_[A-Za-z0-9_-]+$" } }
+    },
+    "AgentHelloPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "capabilities" ],
+      "properties": { "capabilities": { "$ref": "./entities.schema.json#/$defs/AgentCapabilities" } }
+    },
+    "AgentWelcomePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "agent_id" ],
+      "properties": { "agent_id": { "type": "string", "format": "uuid" } }
+    },
+    "AgentKickedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "reason" ],
+      "properties": { "reason": { "type": "string", "minLength": 1 } }
+    },
+    "EventMessagePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "message", "mentioned", "context_messages" ],
+      "properties": {
+        "message": { "$ref": "./entities.schema.json#/$defs/Message" },
+        "mentioned": { "type": "boolean" },
+        "context_messages": { "type": "array", "items": { "$ref": "./entities.schema.json#/$defs/Message" } }
+      }
+    },
+    "EventApprovalDecidedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "approval_id", "decision", "decided_by", "payload" ],
+      "properties": {
+        "approval_id": { "type": "string", "format": "uuid" },
+        "decision": { "$ref": "./entities.schema.json#/$defs/ApprovalDecision" },
+        "decided_by": { "type": "string", "format": "uuid" },
+        "payload": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "StreamStartPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "stream_id", "conversation_id" ],
+      "properties": {
+        "stream_id": { "type": "string", "minLength": 1 },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "reply_to_message_id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "StreamAppendMarkdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "stream_id", "conversation_id", "block_id", "op", "delta" ],
+      "properties": {
+        "stream_id": { "type": "string", "minLength": 1 },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "block_id": { "type": "string", "minLength": 1 },
+        "op": { "type": "string", "const": "append_markdown" },
+        "delta": { "type": "string", "minLength": 1 }
+      }
+    },
+    "StreamUpsertBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "stream_id", "conversation_id", "block_id", "op", "block" ],
+      "properties": {
+        "stream_id": { "type": "string", "minLength": 1 },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "block_id": { "type": "string", "minLength": 1 },
+        "op": { "type": "string", "const": "upsert_block" },
+        "block": { "$ref": "./blocks.schema.json#/$defs/RichBlock" }
+      }
+    },
+    "StreamDeltaPayload": {
+      "oneOf": [
+        { "$ref": "#/$defs/StreamAppendMarkdown" },
+        { "$ref": "#/$defs/StreamUpsertBlock" }
+      ]
+    },
+    "StreamEndPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "stream_id", "conversation_id", "status", "blocks", "plain_text" ],
+      "properties": {
+        "stream_id": { "type": "string", "minLength": 1 },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "status": { "$ref": "./entities.schema.json#/$defs/StreamStatus" },
+        "blocks": { "$ref": "./blocks.schema.json" },
+        "plain_text": { "type": "string" }
+      }
+    },
+    "ApprovalRequestPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "conversation_id", "client_msg_id", "title" ],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "client_msg_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "target": { "type": "string" },
+        "diff_preview": { "type": "string" },
+        "risk_level": { "$ref": "./blocks.schema.json#/$defs/RiskLevel" },
+        "payload": { "type": "object", "additionalProperties": true },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "approve_label": { "type": "string", "minLength": 1 },
+        "reject_label": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
