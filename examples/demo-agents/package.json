@@ -2,12 +2,18 @@
   "name": "@hjm/demo-agents",
   "version": "0.1.0",
   "private": true,
-  "description": "HAP v1 示例 Agent 占位",
+  "type": "module",
+  "description": "HAP v1 审批与流式模型适配示例",
   "scripts": {
-    "typecheck": "pnpm run check:placeholder",
-    "lint": "pnpm run check:placeholder",
-    "test": "pnpm run check:placeholder",
-    "build": "pnpm run check:placeholder",
-    "check:placeholder": "node -e \"require('node:assert').ok(require('node:fs').readFileSync('README.md','utf8').includes(require('./package.json').name))\""
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "start:ops": "node dist/ops-approval-agent.js",
+    "start:llm": "node dist/llm-adapter-agent.js"
+  },
+  "dependencies": {
+    "@hjm/agent-sdk": "workspace:*",
+    "@hjm/protocol": "workspace:*"
   }
 }

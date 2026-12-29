@@ -1,0 +1,88 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
+
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/service"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/ws"
+)
+
+type RouterOptions struct {
+	DB             Pinger
+	AllowedOrigins []string
+	Services       *service.Services
+	ClientWS       *ws.Client
+
+	// Track B receives the root path space with the REST timeout applied.
+	// The supplied middleware performs both authentication and enforcement.
+	MountAgentRoutes func(chi.Router, func(http.Handler) http.Handler, func(context.Context) (uuid.UUID, bool))
+	AgentWSHandler   http.Handler
+}
+
+func NewRouter(opts RouterOptions) http.Handler {
+	r := chi.NewRouter()
+	r.Use(cors(opts.AllowedOrigins))
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		writeFailure(w, r, http.StatusNotFound, "not_found", "Route not found")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		writeFailure(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed")
+	})
+	r.Group(func(rest chi.Router) {
+		rest.Use(middleware.Timeout(15*time.Second), noStore)
+		rest.Get("/api/v1/healthz", Health(opts.DB))
+		mountAuth(rest, opts.Services.Auth)
+		auth := AuthMiddleware(opts.Services.Auth)
+		require := func(next http.Handler) http.Handler { return auth(RequireAuth(next)) }
+		rest.Group(func(protected chi.Router) {
+			protected.Use(require)
+			mountIM(protected, opts)
+			mountAdmin(protected.With(RequireRole("owner", "admin")), opts)
+		})
+		if opts.MountAgentRoutes != nil {
+			opts.MountAgentRoutes(rest, require, UserIDFromContext)
+		}
+	})
+	r.Get("/ws/client", opts.ClientWS.ServeHTTP)
+	if opts.AgentWSHandler != nil {
+		r.Get("/ws/agent", opts.AgentWSHandler.ServeHTTP)
+	}
+	return r
+}
+
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func cors(origins []string) func(http.Handler) http.Handler {
+	allowed := slices.Clone(origins)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Add("Vary", "Origin")
+			origin := r.Header.Get("Origin")
+			if origin != "" && slices.Contains(allowed, origin) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			} else if origin != "" && r.Method == http.MethodOptions {
+				writeFailure(w, r, http.StatusForbidden, "forbidden", "Origin not allowed")
+				return
+			}
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

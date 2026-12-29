@@ -1,0 +1,552 @@
+import type {
+  Actor, AgentContextPolicy, Approval, ApprovalDecision, Conversation, ConversationMember,
+  Message, ServerToClientFrame, TypingUpdatedPayload,
+} from "@hjm/protocol";
+import { create } from "zustand";
+import { ApiError, detailText, errorText } from "../api/httpClient";
+import { WsClient, type ConnectionStatus } from "../api/wsClient";
+import { api, useAuthStore } from "./authStore";
+import { useSocialStore } from "./socialStore";
+import {
+  applyApproval, applyDelta, emptyTimeline, historyCursor, latestSeq, mergeMessages, readSeq,
+  withApprovalStatus, type ChatMessage, type Timeline,
+} from "./timeline";
+
+interface DecisionState {
+  pending: boolean;
+  error?: string;
+}
+
+interface ChatState {
+  userId: string;
+  connection: ConnectionStatus;
+  notice: string;
+  conversations: Conversation[];
+  activeId: string | null;
+  loading: boolean;
+  listError: string;
+  timelines: Record<string, Timeline>;
+  onlineUsers: Set<string>;
+  onlineAgents: Set<string>;
+  typing: Record<string, TypingUpdatedPayload[]>;
+  approvals: Record<string, Approval>;
+  decisions: Record<string, DecisionState>;
+  drafts: Record<string, string>;
+  start(userId: string): void;
+  reset(): void;
+  resume(): void;
+  loadConversations(): Promise<void>;
+  select(id: string): void;
+  enter(conversation: Conversation): void;
+  loadMessages(id: string, earlier?: boolean): Promise<void>;
+  sync(id: string, after?: number): void;
+  markRead(id: string): void;
+  send(id: string, text: string): void;
+  retry(id: string, clientId: string): void;
+  setDraft(id: string, text: string): void;
+  setTyping(id: string, typing: boolean): void;
+  decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
+  addMembers(id: string, members: Actor[]): Promise<void>;
+  removeMember(id: string, actor: Actor): Promise<void>;
+  changePolicy(id: string, agentId: string, policy: AgentContextPolicy): Promise<void>;
+  receive(frame: ServerToClientFrame): void;
+}
+
+function initialState() {
+  return {
+    userId: "", connection: "offline" as const, notice: "", conversations: [], activeId: null,
+    loading: false, listError: "", timelines: {}, onlineUsers: new Set<string>(), onlineAgents: new Set<string>(),
+    typing: {}, approvals: {}, decisions: {}, drafts: {},
+  };
+}
+
+export const socket: WsClient = new WsClient({
+  token: () => useAuthStore.getState().session?.access_token,
+  renew: (access) => api.renew(access),
+  onStatus: (connection) => {
+    useChatStore.setState(connection === "connected"
+      ? { connection, notice: "" }
+      : { connection, onlineUsers: new Set(), onlineAgents: new Set(), typing: {} });
+  },
+  onFrame: (frame) => useChatStore.getState().receive(frame),
+  onResume: () => useChatStore.getState().resume(),
+});
+
+function byRecent(a: Conversation, b: Conversation) {
+  return Date.parse(b.last_message_at ?? b.created_at) - Date.parse(a.last_message_at ?? a.created_at);
+}
+
+function sameActor(a: Actor, b: Actor) {
+  return a.actor_id === b.actor_id && a.actor_kind === b.actor_kind;
+}
+
+function updateMembers(list: ConversationMember[], changes: ConversationMember[]) {
+  const result = [...list];
+  for (const member of changes) {
+    const i = result.findIndex((entry) => sameActor(entry, member));
+    if (i < 0) result.push(member);
+    else result[i] = member;
+  }
+  return result;
+}
+
+const pageSize = 40;
+
+export const useChatStore = create<ChatState>((set, get) => {
+  let epoch = 0;
+  let listVersion = 0;
+  let connectedOnce = false;
+  let agentRefresh: number | undefined;
+  const syncAfterHistory = new Set<string>();
+  const typingTimers = new Map<string, number>();
+  const sends = new Map<string, { id: string; timer: number }>();
+  const decisions = new Map<string, { approvalId: string; room: string | null; timer: number }>();
+
+  function timeline(id: string) {
+    return get().timelines[id] ?? emptyTimeline;
+  }
+
+  function patch(id: string, fields: Partial<Timeline>) {
+    set((state) => ({ timelines: {
+      ...state.timelines, [id]: { ...timeline(id), ...fields },
+    } }));
+  }
+
+  function changeConversation(id: string, update: (item: Conversation) => Conversation) {
+    set((state) => ({ conversations: state.conversations.map((item) => item.id === id ? update(item) : item) }));
+  }
+
+  function replaceRow(id: string, messageId: string, update: (message: ChatMessage) => ChatMessage) {
+    const messages = timeline(id).messages;
+    const index = messages.findIndex((item) => item.id === messageId);
+    const message = messages[index];
+    if (!message) return;
+    const next = update(message);
+    if (next === message) return;
+    const rows = messages.slice();
+    rows[index] = next;
+    patch(id, { messages: rows });
+  }
+
+  function clearSend(clientId: string) {
+    window.clearTimeout(sends.get(clientId)?.timer);
+    sends.delete(clientId);
+  }
+
+  function merge(id: string, incoming: Message[], fields?: Partial<Timeline>) {
+    const batch = incoming.filter((message) => message.conversation_id === id);
+    for (const message of batch) {
+      if (message.client_msg_id && message.sender_kind === "human" && message.sender_id === get().userId) {
+        clearSend(message.client_msg_id);
+      }
+      for (const block of message.blocks) {
+        if (block.type === "action_card" && block.status !== "pending") finishApproval(block.approval_id);
+      }
+    }
+    const current = timeline(id);
+    const messages = mergeMessages(current.messages, batch, get().approvals);
+    const latest = batch.reduce<Message | undefined>((last, row) => !last || row.seq > last.seq ? row : last, undefined);
+    let conversations = get().conversations;
+    const known = conversations.find((c) => c.id === id);
+    if (latest && known && known.last_seq < latest.seq) {
+      conversations = conversations.map((c) => c.id === id
+        ? { ...c, last_seq: latest.seq, last_message_at: latest.created_at } : c).sort(byRecent);
+    }
+    set((state) => ({
+      conversations,
+      timelines: { ...state.timelines, [id]: { ...current, ...fields, messages } },
+    }));
+    if (!known && get().userId && !get().loading) void get().loadConversations();
+  }
+
+  function mergeLive(message: Message) {
+    const id = message.conversation_id;
+    const current = timeline(id);
+    const previous = latestSeq(current.messages);
+    merge(id, [message]);
+    if (current.initialized && message.seq > previous + 1) get().sync(id, previous);
+  }
+
+  // A stream can finish or another member can decide a card without advancing
+  // last_seq. Re-read just the affected ranges, including rows above page one.
+  async function reconcile(id: string, approvalId?: string) {
+    const version = epoch;
+    const mutable = timeline(id).messages.filter((row) => (!approvalId && row.status === "streaming")
+      || row.blocks.some((block) => block.type === "action_card" && block.status === "pending"
+        && (!approvalId || block.approval_id === approvalId)));
+    const keys = new Set(mutable.map((row) => row.id));
+    try {
+      for (let i = 0; i < mutable.length; i++) {
+        const first = mutable[i]!.seq;
+        while (i + 1 < mutable.length && mutable[i + 1]!.seq - first < 100) i++;
+        const result = await api.request("listMessages", {
+          path: { id }, query: { after_seq: first - 1, limit: mutable[i]!.seq - first + 1 },
+        });
+        if (version !== epoch) return;
+        merge(id, result.messages.filter((m) => keys.has(m.id)));
+      }
+    } catch (error) {
+      if (version === epoch && get().activeId === id) set({ notice: "暂时无法确认消息状态，" + errorText(error) });
+    }
+  }
+
+  function sendFailed(clientId: string, failure: string) {
+    const pending = sends.get(clientId);
+    if (!pending) return;
+    clearSend(clientId);
+    replaceRow(pending.id, clientId, (row) => ({ ...row, delivery: "failed", failure }));
+  }
+
+  function transmit(message: ChatMessage) {
+    const { conversation_id, client_msg_id, blocks, plain_text } = message;
+    if (!client_msg_id || sends.has(client_msg_id)) return;
+    const timer = window.setTimeout(() => sendFailed(client_msg_id, "确认超时"), 12_000);
+    sends.set(client_msg_id, { id: conversation_id, timer });
+    const sent = socket.send({
+      type: "message.send", req_id: client_msg_id,
+      payload: { conversation_id, client_msg_id, blocks, plain_text },
+    });
+    if (!sent) sendFailed(client_msg_id, "连接不可用");
+  }
+
+  function setDecision(approvalId: string, value: DecisionState) {
+    set((state) => ({ decisions: { ...state.decisions, [approvalId]: value } }));
+  }
+
+  function finishDecision(req: string, error?: string, code?: string) {
+    const pending = decisions.get(req);
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    decisions.delete(req);
+    setDecision(pending.approvalId, { pending: false, error });
+    // A conflict is authoritative even if its broadcast was missed. Fetch the
+    // card from the original room without submitting the decision again.
+    if (pending.room && (code === "approval_expired" || code === "approval_already_decided")) {
+      void reconcile(pending.room, pending.approvalId);
+    }
+  }
+
+  function finishApproval(id: string) {
+    for (const [req, pending] of decisions) {
+      if (pending.approvalId === id) finishDecision(req);
+    }
+  }
+
+  function resolveApproval(approval: Approval) {
+    const old = get().approvals[approval.id];
+    if (old && old.status !== "pending") return;
+    if (approval.status !== "pending") finishApproval(approval.id);
+    set((state) => ({ approvals: { ...state.approvals, [approval.id]: approval } }));
+    replaceRow(approval.conversation_id, approval.message_id, (message) => applyApproval(message, approval));
+  }
+
+  function receiveTyping(event: TypingUpdatedPayload) {
+    if (event.actor_kind === "human" && event.actor_id === get().userId) return;
+    const id = event.conversation_id;
+    const key = [id, event.actor_kind, event.actor_id].join(":");
+    window.clearTimeout(typingTimers.get(key));
+    typingTimers.delete(key);
+    const others = (get().typing[id] ?? []).filter((actor) => !sameActor(actor, event));
+    if (event.is_typing) {
+      others.push(event);
+      typingTimers.set(key, window.setTimeout(() => receiveTyping({ ...event, is_typing: false }), 4000));
+    }
+    set((state) => ({ typing: { ...state.typing, [id]: others } }));
+  }
+
+  return {
+    ...initialState(),
+    start(userId) {
+      set({ userId });
+      socket.connect();
+      void get().loadConversations();
+      void useSocialStore.getState().loadFriends();
+      void useSocialStore.getState().loadAgents();
+    },
+    reset() {
+      epoch++;
+      listVersion++;
+      connectedOnce = false;
+      syncAfterHistory.clear();
+      window.clearTimeout(agentRefresh);
+      socket.disconnect();
+      for (const timer of typingTimers.values()) window.clearTimeout(timer);
+      typingTimers.clear();
+      for (const { timer } of sends.values()) window.clearTimeout(timer);
+      sends.clear();
+      for (const { timer } of decisions.values()) window.clearTimeout(timer);
+      decisions.clear();
+      set(initialState());
+    },
+    resume() {
+      const id = get().activeId;
+      if (id) {
+        const current = timeline(id);
+        if (current.loading && !current.initialized) syncAfterHistory.add(id);
+        else get().sync(id);
+        void reconcile(id);
+      }
+      if (connectedOnce) {
+        void get().loadConversations();
+        void useSocialStore.getState().loadFriends();
+        void useSocialStore.getState().loadAgents();
+      }
+      connectedOnce = true;
+    },
+    async loadConversations() {
+      const version = ++listVersion;
+      set({ loading: true, listError: "" });
+      try {
+        const result = await api.request("listConversations");
+        if (version !== listVersion) return;
+        const state = get();
+        const conversations = result.conversations.map((item) => {
+          const old = state.conversations.find((c) => c.id === item.id);
+          if (!old) return item;
+          const newer = old.last_seq > item.last_seq;
+          return {
+            ...item,
+            last_seq: Math.max(old.last_seq, item.last_seq),
+            last_message_at: newer ? old.last_message_at : item.last_message_at,
+            members: item.members?.map((m) => {
+              const local = old.members?.find((entry) => sameActor(entry, m));
+              return local ? { ...m, last_read_seq: Math.max(m.last_read_seq, local.last_read_seq) } : m;
+            }) ?? old.members,
+          };
+        }).sort(byRecent);
+        const active = conversations.find((item) => item.id === state.activeId) ?? conversations[0];
+        set({ conversations, activeId: active?.id ?? null });
+        if (active && !timeline(active.id).initialized) void get().loadMessages(active.id);
+        else if (active && active.last_seq > latestSeq(timeline(active.id).messages)) get().sync(active.id);
+      } catch (error) {
+        if (version === listVersion) set({ listError: errorText(error) });
+      } finally {
+        if (version === listVersion) set({ loading: false });
+      }
+    },
+    select(id) {
+      if (!get().conversations.some((item) => item.id === id)) return;
+      set({ activeId: id, notice: "" });
+      if (!timeline(id).initialized) void get().loadMessages(id);
+      else if (get().connection === "connected") {
+        get().sync(id);
+        void reconcile(id);
+      }
+      else void get().loadMessages(id);
+    },
+    enter(conversation) {
+      listVersion++;
+      set(({ conversations }) => ({
+        conversations: [conversation, ...conversations.filter((c) => c.id !== conversation.id)],
+        loading: false, listError: "",
+      }));
+      get().select(conversation.id);
+    },
+    async loadMessages(id, earlier = false) {
+      const current = timeline(id);
+      if (current.loading || current.earlier) return;
+      const version = epoch;
+      const before = earlier ? historyCursor(current.messages) : undefined;
+      if (earlier && (!before || !current.hasMore)) return;
+      patch(id, { loading: !earlier, earlier, error: "" });
+      try {
+        const result = await api.request("listMessages", {
+          path: { id }, query: { limit: pageSize, before_seq: before },
+        });
+        if (version !== epoch) return;
+        merge(id, result.messages, {
+          loading: false, earlier: false, initialized: true,
+          hasMore: earlier || !current.initialized ? result.has_more : current.hasMore,
+        });
+        // The HTTP snapshot can lag behind an event received while it was in
+        // flight. Sync from that snapshot if the live tail skips any seqs.
+        const deferred = syncAfterHistory.delete(id);
+        if (!earlier) {
+          const snapshot = result.messages.reduce((max, row) => Math.max(max, row.seq), 0);
+          const tail = historyCursor(timeline(id).messages);
+          if (tail && tail > snapshot + 1) get().sync(id, snapshot);
+          else if (deferred) get().sync(id);
+        }
+      } catch (error) {
+        if (version === epoch) patch(id, { loading: false, earlier: false, error: errorText(error) });
+      }
+    },
+    sync(id, after = latestSeq(timeline(id).messages)) {
+      socket.send({ type: "conversation.sync", payload: { conversation_id: id, after_seq: after, limit: 100 } });
+    },
+    markRead(id) {
+      const { userId, conversations, activeId } = get();
+      const conversation = conversations.find((c) => c.id === id);
+      const seq = latestSeq(timeline(id).messages);
+      if (!conversation || activeId !== id || seq <= readSeq(conversation, userId)) return;
+      if (!socket.send({ type: "conversation.read", payload: { conversation_id: id, read_seq: seq } })) return;
+      changeConversation(id, (item) => ({
+        ...item, members: item.members?.map((m) => m.actor_kind === "human" && m.actor_id === userId
+          ? { ...m, last_read_seq: seq } : m),
+      }));
+    },
+    send(id, text) {
+      if (!text.trim() || !get().userId) return;
+      const clientId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const draft: ChatMessage = {
+        id: clientId, conversation_id: id, seq: 0, sender_kind: "human", sender_id: get().userId,
+        client_msg_id: clientId, reply_to_message_id: null, status: "final", delivery: "pending",
+        blocks: [{ type: "markdown", id: "text", text }], plain_text: text, created_at: now, updated_at: now,
+      };
+      patch(id, { messages: [...timeline(id).messages, draft] });
+      get().setDraft(id, "");
+      transmit(draft);
+    },
+    retry(id, clientId) {
+      const old = timeline(id).messages.find((m) => m.id === clientId && m.delivery === "failed");
+      if (!old) return;
+      const draft = { ...old, delivery: "pending" as const, failure: undefined };
+      replaceRow(id, clientId, () => draft);
+      transmit(draft);
+    },
+    setDraft(id, text) {
+      set((state) => ({ drafts: { ...state.drafts, [id]: text } }));
+    },
+    setTyping(id, typing) {
+      socket.send({ type: "typing.update", payload: { conversation_id: id, is_typing: typing } });
+    },
+    async decide(approvalId, decision) {
+      const known = get().approvals[approvalId];
+      if (get().decisions[approvalId]?.pending || (known && known.status !== "pending")) return;
+      const req = crypto.randomUUID();
+      setDecision(approvalId, { pending: true });
+      const timer = window.setTimeout(() => finishDecision(req, "未收到审批结果，请核对后重试"), 16_000);
+      decisions.set(req, { approvalId, room: get().activeId, timer });
+      if (socket.send({ type: "approval.decide", req_id: req, payload: { approval_id: approvalId, decision } })) return;
+      const version = epoch;
+      try {
+        const { approval } = await api.request("decideApproval", { path: { id: approvalId }, body: { decision } });
+        if (version === epoch) resolveApproval(approval);
+      } catch (error) {
+        finishDecision(req, errorText(error), error instanceof ApiError ? error.detail?.code : undefined);
+      }
+    },
+    async addMembers(id, members) {
+      const version = epoch;
+      const result = await api.request("addMembers", { path: { id }, body: { members } });
+      if (version === epoch) changeConversation(id, (c) => ({
+        ...c, members: updateMembers(c.members ?? [], result.members),
+      }));
+    },
+    async removeMember(id, actor) {
+      const version = epoch;
+      await api.request("removeMember", { path: { id, actorId: actor.actor_id, actorKind: actor.actor_kind } });
+      if (version === epoch) changeConversation(id, (c) => ({
+        ...c, members: c.members?.filter((m) => !sameActor(m, actor)),
+      }));
+    },
+    async changePolicy(id, agentId, policy) {
+      const version = epoch;
+      const { member } = await api.request("updateAgentPolicy", {
+        path: { id, agentId }, body: { agent_context_policy: policy },
+      });
+      if (version === epoch) changeConversation(id, (c) => ({
+        ...c, members: updateMembers(c.members ?? [], [member]),
+      }));
+    },
+    receive(frame) {
+      switch (frame.type) {
+        case "auth.ok": {
+          const { user, online_agents } = frame.payload;
+          if (user.id !== get().userId || user.status !== "active") {
+            void useAuthStore.getState().logout();
+            return;
+          }
+          useAuthStore.getState().updateUser(user);
+          set({ onlineUsers: new Set([user.id]), onlineAgents: new Set(online_agents) });
+          return;
+        }
+        case "pong": return;
+        case "error": {
+          const req = frame.req_id;
+          const reason = detailText(frame.payload);
+          if (req && sends.has(req)) sendFailed(req, reason);
+          else if (req && decisions.has(req)) finishDecision(req, reason, frame.payload.code);
+          else set({ notice: reason });
+          return;
+        }
+        case "presence.updated": {
+          const { actor_kind, actor_id, online } = frame.payload;
+          const key = actor_kind === "agent" ? "onlineAgents" : "onlineUsers";
+          const ids = new Set(get()[key]);
+          if (online) ids.add(actor_id);
+          else ids.delete(actor_id);
+          set({ [key]: ids });
+          if (actor_kind === "agent" && online) {
+            // The HAP hello that advertises commands follows presence.
+            window.clearTimeout(agentRefresh);
+            agentRefresh = window.setTimeout(() => void useSocialStore.getState().loadAgents(), 350);
+          }
+          return;
+        }
+        case "typing.updated": return receiveTyping(frame.payload);
+        case "conversation.read.updated": {
+          const event = frame.payload;
+          changeConversation(event.conversation_id, (item) => ({
+            ...item, members: item.members?.map((m) => sameActor(m, event)
+              ? { ...m, last_read_seq: Math.max(m.last_read_seq, event.read_seq) } : m),
+          }));
+          return;
+        }
+        case "approval.updated": return resolveApproval(frame.payload.approval);
+        case "conversation.sync.result": {
+          const { conversation_id: id, messages, has_more } = frame.payload;
+          merge(id, messages);
+          if (has_more && messages.length) get().sync(id, Math.max(...messages.map((m) => m.seq)));
+          return;
+        }
+        case "message.ack": {
+          const { conversation_id: id, client_msg_id, message_id, seq } = frame.payload;
+          const rows = timeline(id).messages;
+          const pending = rows.find((m) => m.client_msg_id === client_msg_id
+            && m.sender_kind === "human" && m.sender_id === get().userId && m.delivery);
+          if (pending) {
+            const echo = rows.find((m) => m.id === message_id && m.sender_kind === "human"
+              && m.sender_id === get().userId && !m.delivery);
+            const confirmed = { ...(echo ?? pending), id: message_id, seq, client_msg_id };
+            delete confirmed.delivery;
+            delete confirmed.failure;
+            mergeLive(confirmed);
+          }
+          return;
+        }
+        case "message.created": {
+          const { message } = frame.payload;
+          mergeLive(message);
+          return;
+        }
+        case "message.stream.start": {
+          const { message_id, conversation_id, seq, sender_kind, sender_id } = frame.payload;
+          if (timeline(conversation_id).messages.some((m) => m.id === message_id)) return;
+          mergeLive({
+            id: message_id, conversation_id, seq, sender_kind, sender_id,
+            client_msg_id: null, reply_to_message_id: null, status: "streaming",
+            blocks: [], plain_text: "", created_at: frame.ts, updated_at: frame.ts,
+          });
+          return;
+        }
+        case "message.stream.delta": {
+          const delta = frame.payload;
+          replaceRow(delta.conversation_id, delta.message_id, (m) => {
+            const next = applyDelta(m, delta, frame.ts);
+            return delta.op === "upsert_block" && delta.block.type === "action_card"
+              ? withApprovalStatus(next, get().approvals) : next;
+          });
+          return;
+        }
+        case "message.stream.end": {
+          const { conversation_id, message_id, blocks, plain_text, status } = frame.payload;
+          replaceRow(conversation_id, message_id, (m) => m.status === "streaming"
+            ? withApprovalStatus({ ...m, blocks, plain_text, status, updated_at: frame.ts }, get().approvals) : m);
+          return;
+        }
+      }
+    },
+  };
+});

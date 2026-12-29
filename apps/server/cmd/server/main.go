@@ -12,9 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/agent"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/bus"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/config"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/db"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/httpapi"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/service"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/store"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/ws"
 )
 
 func main() {
@@ -43,20 +48,46 @@ func run(ctx context.Context) error {
 	}
 	cancel()
 
-	srv := &http.Server{
-		Addr:              cfg.ServerAddr,
-		Handler:           httpapi.NewRouter(pool, cfg.CORSAllowedOrigins),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	events := bus.NewMemoryBus()
+	defer func() {
+		if err := events.Close(); err != nil {
+			slog.Error("close event bus", "error", err)
+		}
+	}()
+	agents := agent.NewService(pool, events)
+	gateway := agent.NewGateway(agents)
+	defer gateway.Close()
+	services := service.New(store.New(pool), cfg, events, service.Hooks{
+		MessageCreated:  gateway.DispatchMessage,
+		AgentRevoked:    gateway.AgentRevoked,
+		OnlineAgents:    gateway,
+		ApprovalDecider: gateway,
+	})
+	clientWS := ws.NewClient(services, cfg.CORSAllowedOrigins)
+	defer clientWS.Close()
+	srv := newHTTPServer(cfg.ServerAddr, httpapi.NewRouter(httpapi.RouterOptions{
+		DB:               pool,
+		AllowedOrigins:   cfg.CORSAllowedOrigins,
+		Services:         services,
+		ClientWS:         clientWS,
+		MountAgentRoutes: agent.NewHTTPHandler(agents).MountRoutes,
+		AgentWSHandler:   gateway,
+	}))
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", srv.Addr, err)
 	}
 	slog.Info("HJM·CHAT listening", "addr", listener.Addr())
 	return serve(ctx, srv, listener)
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 }
 
 func serve(ctx context.Context, srv *http.Server, listener net.Listener) error {

@@ -1,135 +1,140 @@
 # HJM·CHAT 视觉与交互设计规范（DESIGN_SYSTEM.md）
 
-本文档是 HJM·CHAT 视觉审美与前端交互的**单一事实源**。核心目标：**打造一线高水平、高审美、克制耐看的 macOS 现代软件**。
+本文档是 HJM·CHAT 视觉审美与前端交互的**单一事实源**。核心目标：**彻底去除“AI 模板 / 蓝紫 SaaS”廉价感，打造对标 Apple Native / Telegram macOS / Things 3 / Linear Monochrome 的一线精品 macOS 软件。**
 
 ---
 
-## 1. 审美定调：方案 C「融合平衡」
+## 1. 审美定调：Studio Obsidian & Warm Alabaster（建筑级中性单色 + 苹果温润质感）
 
 HJM·CHAT 默认**自动跟随 macOS 系统外观**（同时支持应用内手动切换 `System / Dark / Light`）：
-- **深色模式（Linear / Raycast 克制基因）**：低饱和深邃石墨基底（拒绝纯黑 `#000000` 刺眼对比）、`1px` 极细描边与顶部微高光、轻度毛玻璃侧栏，适合长时间技术沟通与高密度 Agent 工具流。
-- **浅色模式（Apple Native / Craft 温润基因）**：通透毛玻璃侧栏（Vibrancy）、极净微暖纸面基底、丝滑低对比柔影，白天沟通轻盈舒适、如 macOS 原生精品。
-- **跨主题统一纪律**：`10–12px` 黄金圆角体系、精准中英混排字阶、克制的微染色消息区分（**绝不喧宾夺主，把视觉焦点让给消息内容与 Agent 结构化交互卡片**）。
+- **零蓝紫 AI 味**：全界面严禁使用带蓝紫偏色的深灰底（如 `#101218`）或廉价电光靛紫主色（如 `#637BFF`）。
+- **深色模式（Studio Obsidian & Smoked Graphite）**：纯粹中性碳黑基底（`#121213`）、苹果烟熏石墨毛玻璃侧栏、克制 `1px` 极细描边与微高光、纯象牙白主按钮，长时间阅读深邃冷静、零视觉疲劳。
+- **浅色模式（Gallery Paper & Warm Stone）**：画廊级纯白对话画布（`#FFFFFF`）配微暖石膏色 macOS 毛玻璃侧栏（`#F5F4F1`）、实体哑光曜石黑自有消息气泡（`#1C1C1E`）与温润暖石对方气泡（`#F2F1EE`），克制、温润、极具工业设计高级感。
+- **克制用色原则**：彩色仅在表达真实语义时以极小面积出现（Apple 绿表示在线/批准、经典蓝仅用于链接与 `@提及`、警示琥珀与克制绯红仅用于风险提示与破坏性操作）。
 
 ---
 
 ## 2. 语义色彩 Token（强制写入全局 CSS 变量）
 
-严禁在组件 JSX/TSX 中写死十六进制色值或 Tailwind 裸色（如 `bg-slate-900`、`text-purple-500`）。所有样式必须通过以下语义 Token 引用：
+严禁在组件 JSX/TSX 中写死散落色值。所有样式必须通过以下语义 Token 引用：
 
 ### 2.1 深色模式（`[data-theme="dark"]`）
 ```css
 :root[data-theme="dark"] {
-  /* 窗口与表面 */
-  --bg-canvas: #101218;
-  --bg-sidebar: rgba(20, 23, 31, 0.78);
-  --bg-inspector: #13161F;
-  --bg-surface-1: #171A24;
-  --bg-surface-2: #1E222F;
-  --bg-composer: #161923;
-  --bg-code: #0B0D13;
-  --bg-hover: rgba(255, 255, 255, 0.05);
-  --bg-active: rgba(99, 123, 255, 0.15);
+  /* 窗口与表面（纯粹中性碳黑与石墨，零蓝紫偏色） */
+  --bg-canvas: #121213;
+  --bg-sidebar: rgba(24, 24, 26, 0.84);
+  --bg-inspector: #161618;
+  --bg-surface-1: #1B1B1E;
+  --bg-surface-2: #242428;
+  --bg-composer: #1B1B1E;
+  --bg-code: #0D0D0E;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.095);
 
-  /* 描边与高光 */
-  --border-divider: rgba(255, 255, 255, 0.075);
-  --border-card: rgba(255, 255, 255, 0.085);
-  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.28);
-  --shadow-popover: 0 18px 44px rgba(0, 0, 0, 0.55);
+  /* 描边与光影 */
+  --border-divider: rgba(255, 255, 255, 0.07);
+  --border-card: rgba(255, 255, 255, 0.095);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.34);
+  --shadow-popover: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
 
   /* 文字层级 */
-  --text-primary: #F0F2F7;
-  --text-secondary: #9CA3B5;
-  --text-muted: #687085;
+  --text-primary: #F2F2F4;
+  --text-secondary: #98989F;
+  --text-muted: #63636A;
 
-  /* 品牌主色（冷静克制靛蓝） */
-  --accent: #637BFF;
-  --accent-hover: #768BFF;
-  --accent-soft: rgba(99, 123, 255, 0.15);
-  --accent-text: #A5B6FF;
-  --accent-on: #FFFFFF;
+  /* 品牌主色（建筑级象牙白单色主操作） */
+  --accent: #F2F2F4;
+  --accent-hover: #FFFFFF;
+  --accent-soft: rgba(255, 255, 255, 0.085);
+  --accent-text: #E4E4E8;
+  --accent-on: #121213;
+  --link-color: #63A8FF;
 
-  /* 实体语义色 */
-  --agent-bg: rgba(99, 123, 255, 0.14);
-  --agent-border: rgba(99, 123, 255, 0.28);
-  --agent-text: #A5B6FF;
+  /* 实体语义色（克制哑光中性，去机器人蓝紫标签） */
+  --agent-bg: rgba(255, 255, 255, 0.065);
+  --agent-border: rgba(255, 255, 255, 0.13);
+  --agent-text: #D4D4DA;
 
-  --local-bg: rgba(45, 212, 191, 0.12);
-  --local-border: rgba(45, 212, 191, 0.28);
-  --local-text: #5EEAD4;
+  --local-bg: rgba(48, 209, 88, 0.1);
+  --local-border: rgba(48, 209, 88, 0.24);
+  --local-text: #6EE7A0;
 
-  /* 状态色 */
-  --status-success: #34D399;
-  --status-success-bg: rgba(52, 211, 153, 0.13);
-  --status-warning: #FBBF24;
-  --status-warning-bg: rgba(251, 191, 36, 0.13);
-  --status-danger: #F87171;
-  --status-danger-bg: rgba(248, 113, 113, 0.13);
+  /* 状态色（克制原生语义） */
+  --status-success: #30D158;
+  --status-success-bg: rgba(48, 209, 88, 0.12);
+  --status-warning: #F5A623;
+  --status-warning-bg: rgba(245, 166, 35, 0.12);
+  --status-danger: #FF5A5F;
+  --status-danger-bg: rgba(255, 90, 95, 0.12);
 
-  /* 消息气泡（克制微染色） */
-  --msg-own-bg: rgba(99, 123, 255, 0.13);
-  --msg-own-border: rgba(99, 123, 255, 0.24);
-  --msg-other-bg: rgba(255, 255, 255, 0.025);
-  --msg-other-border: rgba(255, 255, 255, 0.055);
+  /* 消息气泡（无描边实感层阶） */
+  --msg-own-bg: #2C2C31;
+  --msg-own-border: transparent;
+  --msg-own-text: #F5F5F7;
+  --msg-other-bg: #1B1B1E;
+  --msg-other-border: transparent;
 }
 ```
 
 ### 2.2 浅色模式（`[data-theme="light"]`）
 ```css
 :root[data-theme="light"] {
-  /* 窗口与表面 */
-  --bg-canvas: #FCFCFD;
-  --bg-sidebar: rgba(245, 246, 249, 0.76);
-  --bg-inspector: rgba(250, 250, 252, 0.88);
+  /* 窗口与表面（画廊纯白 + 微暖石膏 macOS 侧栏） */
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: rgba(245, 244, 241, 0.86);
+  --bg-inspector: #FAF9F7;
   --bg-surface-1: #FFFFFF;
-  --bg-surface-2: #F3F4F7;
+  --bg-surface-2: #F2F1EE;
   --bg-composer: #FFFFFF;
-  --bg-code: #F5F6FA;
-  --bg-hover: rgba(15, 23, 42, 0.042);
-  --bg-active: rgba(59, 91, 219, 0.1);
+  --bg-code: #F6F5F2;
+  --bg-hover: rgba(20, 20, 22, 0.045);
+  --bg-active: rgba(20, 20, 22, 0.08);
 
-  /* 描边与高光 */
-  --border-divider: rgba(15, 23, 42, 0.075);
-  --border-card: rgba(15, 23, 42, 0.08);
-  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-card: 0 3px 12px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-popover: 0 18px 40px rgba(15, 23, 42, 0.14);
+  /* 描边与光影 */
+  --border-divider: rgba(20, 20, 22, 0.075);
+  --border-card: rgba(20, 20, 22, 0.1);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-card: 0 2px 10px rgba(20, 20, 22, 0.05), 0 1px 2px rgba(20, 20, 22, 0.04);
+  --shadow-popover: 0 20px 50px rgba(20, 20, 22, 0.14), 0 1px 3px rgba(20, 20, 22, 0.06);
 
   /* 文字层级 */
-  --text-primary: #14171F;
-  --text-secondary: #525B6B;
-  --text-muted: #7F8796;
+  --text-primary: #18181A;
+  --text-secondary: #68686F;
+  --text-muted: #98989F;
 
-  /* 品牌主色 */
-  --accent: #3B5BDB;
-  --accent-hover: #324FC7;
-  --accent-soft: rgba(59, 91, 219, 0.1);
-  --accent-text: #324FC7;
+  /* 品牌主色（哑光曜石黑主操作） */
+  --accent: #18181A;
+  --accent-hover: #2E2E32;
+  --accent-soft: rgba(24, 24, 26, 0.07);
+  --accent-text: #18181A;
   --accent-on: #FFFFFF;
+  --link-color: #0066CC;
 
   /* 实体语义色 */
-  --agent-bg: rgba(59, 91, 219, 0.08);
-  --agent-border: rgba(59, 91, 219, 0.22);
-  --agent-text: #324FC7;
+  --agent-bg: #F2F1EE;
+  --agent-border: rgba(20, 20, 22, 0.12);
+  --agent-text: #3F3F46;
 
-  --local-bg: rgba(13, 148, 136, 0.09);
-  --local-border: rgba(13, 148, 136, 0.22);
+  --local-bg: rgba(15, 118, 110, 0.08);
+  --local-border: rgba(15, 118, 110, 0.2);
   --local-text: #0F766E;
 
   /* 状态色 */
-  --status-success: #059669;
-  --status-success-bg: rgba(5, 150, 105, 0.1);
-  --status-warning: #D97706;
-  --status-warning-bg: rgba(217, 119, 6, 0.1);
-  --status-danger: #DC2626;
-  --status-danger-bg: rgba(220, 38, 38, 0.1);
+  --status-success: #1E9E4A;
+  --status-success-bg: rgba(30, 158, 74, 0.09);
+  --status-warning: #C67D08;
+  --status-warning-bg: rgba(198, 125, 8, 0.09);
+  --status-danger: #D9383A;
+  --status-danger-bg: rgba(217, 56, 58, 0.09);
 
-  /* 消息气泡 */
-  --msg-own-bg: rgba(59, 91, 219, 0.085);
-  --msg-own-border: rgba(59, 91, 219, 0.18);
-  --msg-other-bg: #FFFFFF;
-  --msg-other-border: rgba(15, 23, 42, 0.07);
+  /* 消息气泡（实体哑光墨黑自有气泡 + 暖石对方气泡） */
+  --msg-own-bg: #1C1C1E;
+  --msg-own-border: transparent;
+  --msg-own-text: #FFFFFF;
+  --msg-other-bg: #F2F1EE;
+  --msg-other-border: transparent;
 }
 ```
 
@@ -141,39 +146,37 @@ HJM·CHAT 默认**自动跟随 macOS 系统外观**（同时支持应用内手�
   - 正文：`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif`
   - 代码/时间戳/元数据：`"SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`
 - **字阶与行高**：
-  - 窗口标题 / 会话名：`14px` / `font-weight: 600` / `letter-spacing: -0.01em`
-  - 消息正文：`14px` / `line-height: 1.6`（中英混排呼吸感最优）
-  - 侧栏列表标题：`13px` / `font-weight: 500–600`
-  - 元数据 / 徽标 / 时间戳：`12px`（**严禁小于 `12px` 的可读文字**），时间戳统一 `font-variant-numeric: tabular-nums`
+  - 窗口标题 / 会话名：`14px` / `font-weight: 600` / `letter-spacing: -0.015em`
+  - 消息正文：`14px` / `line-height: 1.58`（中英混排节奏紧致清晰）
+  - 侧栏列表标题：`13px` / `font-weight: 550`
+  - 元数据 / 时间戳：`12px`（严禁小于 `12px` 的可读文字），时间戳统一 `tabular-nums`
 - **圆角体系**：
-  - 列表项 / 按钮 / 芯片：`8px` (`--radius-sm`)
-  - 卡片 / 消息气泡 / 审批卡：`11px` (`--radius-md`)
-  - 输入框容器 / 弹窗：`12px` (`--radius-lg`)
-- **三栏布局规范（macOS 窗口最小尺寸 `960 × 640`）**：
-  - **左侧栏（260px 固定可折叠）**：顶部 `48px` 预留 macOS 红绿灯安全区（`padding-left: 78px` 仅在 Tauri overlay 标题栏生效，顶部区域支持 `data-tauri-drag-region` 拖拽）；包含会话搜索/`⌘K`、会话列表（真人/群聊/Agent 视觉精致区分）、在线 Agent 状态摘要、底部当前用户与设置入口。
-  - **中间主对话区（flex-1, min-w-0）**：顶部 `48px` 会话头（支持拖拽窗口）+ 虚拟化/平滑消息流 + 底部悬浮质感输入区（支持 `@` 联想弹出 Agent 列表、`/` 指令提示、`Enter` 发送、`Shift+Enter` 换行）。
-  - **右侧详情面板（268px 可折叠）**：展示当前会话上下文授权策略（Zero-Trust 提示）、成员与 Agent 列表、快捷拉入成员/Agent、以及 Agent 能力指令说明。
+  - 控件 / 菜单项：`8px` (`--radius-sm`)
+  - 卡片 / 审批面板：`11px` (`--radius-md`)
+  - 弹窗 / 输入胶囊：`12px` (`--radius-lg`)，消息气泡采用有机聊天气泡圆角 `16px`（收尾角 `4px`）
+- **实体视觉区分（去机器人贴图）**：
+  - **真人头像**：圆形（`999px`），按身份确定性分配 6 组低饱和建筑有机色（暖陶、灰鼠尾草、淡石板、砂褐、雪松、静银）。
+  - **Agent 头像**：圆角方盾（`9px`），哑光单色材质配等宽双字母 Monogram（如 `OP` / `NT`），禁止在聊天流中刷屏卡通机器人图标与重复 `[Agent]` 方框徽标。
 
 ---
 
 ## 4. 动效与微交互规范
 
-- **统一缓动曲线**：`cubic-bezier(0.22, 1, 0.36, 1)`（干脆利落的 macOS 原生阻尼感，绝不拖泥带水）。
+- **统一缓动曲线**：`cubic-bezier(0.22, 1, 0.36, 1)`（干脆利落的 macOS 原生阻尼感）。
 - **时长分级**：
   - Hover / 按钮反馈：`120ms`
   - 面板滑入 / 思考链折叠 / 审批状态切换：`200ms`
-  - `⌘K` 命令面板 / Modal 淡入缩放（`scale 0.98 → 1`）：`160ms`
+  - `⌘K` 命令面板 / Modal 淡入：`160ms`
 - **流式渲染铁律**：
-  - 流式增量更新不得导致整个消息列表重排闪烁；
-  - 仅在用户滚动条距底部 `< 80px` 时自动贴底，用户上翻历史消息时显示轻巧的「回到底部」悬浮胶囊按钮。
+  - 同发送者 3 分钟内连续消息自动分组，收紧间距并省略重复头像与标题头；
+  - 仅在用户距底部 `< 80px` 时自动贴底，上翻阅读时浮现轻巧「回到底部」胶囊。
 
 ---
 
 ## 5. 反「AI 味」视觉红线（强制审查项）
 
-以下反模式在 Code Review 与视觉走查中一票否决：
-1. **禁止廉价霓虹渐变**：禁止在按钮、标题文字、边框或大面积背景上使用刺眼的紫粉/赛博蓝霓虹渐变。
-2. **禁止多余 Emoji 替代图标**：界面导航、状态、按钮统一使用精细线性图标（`lucide-react`，`strokeWidth={1.75}`），禁止用 🤖/🚀/✨ 堆砌 UI。
-3. **禁止重阴影与卡片套卡片**：避免三层以上嵌套边框卡片；能用 `1px` 分隔线和留白划分层次的地方，不加多余外框。
-4. **禁止弹窗轰炸与臃肿表单**：常用操作（切换会话、找人、新建群、唤起设置）优先支持 `⌘K` 快捷键与轻量抽屉/Popover。
-5. **纯真人单聊必须极度纯粹**：在无 Agent 参与的好友单聊中，不展示任何冗余的 AI 营销角标或工具栏干扰，还原纯粹的精品聊天体验。
+1. **禁止蓝紫 SaaS 配色与霓虹渐变**：严禁 `#637BFF` 类电光紫蓝大面积铺色，严禁按钮、标题或背景出现廉价渐变。
+2. **禁止机器人图标与徽标刷屏**：聊天主界面用头像几何形状（圆 vs 方盾）与 `@handle` 自然区分人与 Agent，拒绝满屏机器人脸与 `[Agent]` 药丸标签。
+3. **禁止工具栏套框与表单教程文案**：macOS 工具栏图标默认无边框悬浮，悬浮才显轻灰底；输入区简洁紧凑，不堆砌“Enter 发送…”冗余提示语。
+4. **禁止登录页塞入运维调试条**：服务连接检测在登录页收至底部极轻状态行（或移入设置），保持打开第一眼如原生精品软件般克制优雅。
+5. **纯真人单聊必须极度纯粹**：无任何 AI 概念、按钮或角标打扰。

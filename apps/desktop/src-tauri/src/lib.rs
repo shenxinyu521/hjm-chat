@@ -1,4 +1,8 @@
 use serde::Serialize;
+use tauri::Theme;
+
+mod runtime_config;
+mod secure_store;
 
 #[derive(Debug, Serialize)]
 struct AppMeta {
@@ -14,14 +18,52 @@ fn get_app_meta() -> AppMeta {
     }
 }
 
+fn parse_window_theme(theme: &str) -> Result<Option<Theme>, String> {
+    match theme {
+        "system" => Ok(None),
+        "dark" => Ok(Some(Theme::Dark)),
+        "light" => Ok(Some(Theme::Light)),
+        _ => Err("Invalid theme. Expected system, dark or light.".into()),
+    }
+}
+
+#[tauri::command]
+fn set_window_theme(window: tauri::Window, theme: String) -> Result<(), String> {
+    window
+        .set_theme(parse_window_theme(&theme)?)
+        .map_err(|error| format!("Failed to set window theme: {error}"))
+}
+
 fn app_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_app_meta])
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.setup(|app| {
+        use tauri::Manager;
+        use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
+
+        let Some(window) = app.get_webview_window("main") else {
+            eprintln!("Warning: main window unavailable for vibrancy");
+            return Ok(());
+        };
+        if let Err(error) = apply_vibrancy(&window, NSVisualEffectMaterial::Sidebar, None, None) {
+            eprintln!("Warning: could not apply sidebar vibrancy: {error}");
+        }
+        Ok(())
+    });
+    builder
+        .invoke_handler(tauri::generate_handler![
+            get_app_meta,
+            set_window_theme,
+            runtime_config::get_runtime_config,
+            secure_store::secure_store_get,
+            secure_store::secure_store_set,
+            secure_store::secure_store_delete,
+        ])
         .run(app_context())
         .expect("failed to run HJM·CHAT");
 }
@@ -55,6 +97,63 @@ mod tests {
         );
         assert_eq!(main.title_bar_style, tauri::TitleBarStyle::Overlay);
         assert!(main.hidden_title);
+        assert!(main.transparent);
         assert!(context.default_window_icon().is_some());
+
+        let security = &config.app.security;
+        for policy in [&security.csp, &security.dev_csp] {
+            let policy = policy.as_ref().unwrap().to_string();
+            let connect = policy
+                .split(';')
+                .find_map(|directive| directive.trim().strip_prefix("connect-src "))
+                .unwrap();
+            assert!(!connect.contains('*'));
+            for source in [
+                "http://localhost:8080",
+                "http://127.0.0.1:8080",
+                "ws://localhost:8080",
+                "ws://127.0.0.1:8080",
+            ] {
+                assert!(connect.split_whitespace().any(|token| token == source));
+            }
+        }
+    }
+
+    #[test]
+    fn parses_only_supported_window_themes() {
+        assert_eq!(parse_window_theme("system"), Ok(None));
+        assert_eq!(parse_window_theme("dark"), Ok(Some(Theme::Dark)));
+        assert_eq!(parse_window_theme("light"), Ok(Some(Theme::Light)));
+        for theme in ["", "Dark", "auto", "light "] {
+            let error = parse_window_theme(theme).unwrap_err();
+            assert!(error.contains("system, dark or light"));
+        }
+    }
+
+    #[test]
+    fn allows_platform_commands_only_for_the_local_main_window() {
+        use tauri::ipc::Origin;
+
+        let mut context = app_context();
+        let acl = context.runtime_authority_mut();
+        let remote = Origin::Remote {
+            url: "https://example.org".parse().unwrap(),
+        };
+        for command in [
+            "get_app_meta",
+            "get_runtime_config",
+            "set_window_theme",
+            "secure_store_get",
+            "secure_store_set",
+            "secure_store_delete",
+        ] {
+            let allowed = |window, origin| {
+                acl.resolve_access(command, window, window, origin)
+                    .is_some()
+            };
+            assert!(allowed("main", &Origin::Local), "{command}");
+            assert!(!allowed("other", &Origin::Local), "{command}");
+            assert!(!allowed("main", &remote), "{command}");
+        }
     }
 }

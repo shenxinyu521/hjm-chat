@@ -1,0 +1,11 @@
+[[permission]]
+identifier = "allow-platform-commands"
+description = "Read app metadata and endpoints, sync appearance, and access named credentials."
+commands.allow = [
+  "get_app_meta",
+  "get_runtime_config",
+  "set_window_theme",
+  "secure_store_get",
+  "secure_store_set",
+  "secure_store_delete",
+]

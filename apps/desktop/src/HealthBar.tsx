@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, CircleCheck, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
-import { APIErrorSchema, restOperations } from "@hjm/protocol";
-import { isTauri } from "./lib/platform";
+import { restOperations } from "@hjm/protocol";
+import { ApiError, errorText } from "./api/httpClient";
+import { api } from "./stores/authStore";
 
 const endpoint = restOperations.healthz;
 type Health =
@@ -10,24 +11,19 @@ type Health =
   | { state: "error"; message: string };
 
 async function probe(signal: AbortSignal): Promise<Health> {
-  const url = isTauri() ? "http://127.0.0.1:8080" + endpoint.url : endpoint.url;
   const start = performance.now();
-  const response = await fetch(url, { signal, cache: "no-store" });
-  const body: unknown = await response.json().catch(() => null);
-  if (response.status === endpoint.status) {
-    if (!endpoint.response.safeParse(body).success) {
-      return { state: "error", message: "服务响应格式异常" };
-    }
+  try {
+    await api.request("healthz", { signal });
     return { state: "healthy", elapsed: Math.round(performance.now() - start) };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503 && error.detail?.code === "db_unavailable") {
+      return { state: "error", message: "数据库暂不可用" };
+    }
+    return { state: "error", message: errorText(error) };
   }
-  const failure = APIErrorSchema.safeParse(body);
-  if (response.status === 503 && failure.success && failure.data.error.code === "db_unavailable") {
-    return { state: "error", message: "数据库暂不可用" };
-  }
-  return { state: "error", message: "服务不可用 · HTTP " + response.status };
 }
 
-export function HealthBar() {
+export function HealthBar({ compact = false }: { compact?: boolean }) {
   const [health, setHealth] = useState<Health>({ state: "idle" });
   const active = useRef<AbortController | null>(null);
 
@@ -66,12 +62,13 @@ export function HealthBar() {
   const loading = health.state === "loading";
   const StatusIcon = health.state === "healthy" ? CircleCheck : health.state === "error" ? CircleAlert : Activity;
   return (
-    <section aria-labelledby="service-title" className="service">
-      <h2 id="service-title">服务连接</h2>
+    <section aria-label="服务连接" className={compact ? "service compact" : "service"}>
+      {!compact && <h2>服务连接</h2>}
       <button
         type="button"
         className="health-bar flex items-center text-left"
         data-state={health.state}
+        title={endpoint.method + " " + endpoint.url}
         onClick={check}
         disabled={loading}
         aria-busy={loading}
@@ -86,12 +83,12 @@ export function HealthBar() {
             {health.state === "healthy" && <>服务与数据库正常 <span className="latency">{health.elapsed} ms</span></>}
             {health.state === "error" && health.message}
           </span>
-          <code>{endpoint.method} {endpoint.url}</code>
+          {!compact && <code>{endpoint.method} {endpoint.url}</code>}
         </span>
         <span className="check-action inline-flex shrink-0 items-center">
           {loading
             ? <LoaderCircle className="spin" size={15} strokeWidth={1.75} aria-hidden="true" />
-            : <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />}
+            : (!compact || health.state !== "idle") && <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />}
           {loading ? "检测中" : health.state === "idle" ? "检测连接" : "重新检测"}
         </span>
       </button>

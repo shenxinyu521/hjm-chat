@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Allow title updates and dragging the main window's overlay title bar.",
+  "description": "Allow the local main window to use the platform bridge and its overlay title bar.",
   "windows": [
     "main"
   ],
   "permissions": [
+    "allow-platform-commands",
     "core:window:allow-set-title",
     "core:window:allow-start-dragging"
   ]

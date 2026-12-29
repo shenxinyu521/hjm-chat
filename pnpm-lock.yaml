@@ -87,7 +87,14 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  examples/demo-agents: {}
+  examples/demo-agents:
+    dependencies:
+      '@hjm/agent-sdk':
+        specifier: workspace:*
+        version: link:../../packages/agent-sdk
+      '@hjm/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
 
   packages/agent-sdk:
     dependencies:

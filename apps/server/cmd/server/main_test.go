@@ -19,7 +19,7 @@ func TestServeDrainsInflightRequests(t *testing.T) {
 	}
 
 	entered, draining, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHTTPServer(listener.Addr().String(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(entered)
 		select {
 		case <-release:
@@ -29,7 +29,10 @@ func TestServeDrainsInflightRequests(t *testing.T) {
 		case <-ctx.Done():
 			t.Error("request did not drain before timeout")
 		}
-	})}
+	}))
+	if srv.ReadTimeout != 0 || srv.WriteTimeout != 0 || srv.ReadHeaderTimeout != 5*time.Second || srv.IdleTimeout != 60*time.Second {
+		t.Fatal("unexpected global HTTP timeouts for WebSockets")
+	}
 	srv.RegisterOnShutdown(func() { close(draining) })
 	lifecycle, stop := context.WithCancel(ctx)
 	defer stop()
