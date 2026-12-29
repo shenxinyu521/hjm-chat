@@ -27,18 +27,26 @@ export function CommandPalette({ user }: { user: User }) {
   const conversations = useChatStore((s) => s.conversations);
   const select = useChatStore((s) => s.select);
   const open = useUIStore((s) => s.open);
+  const agentsEnabled = useUIStore((s) => s.agentsEnabled);
   const theme = useAppearanceStore();
-  const commands: Command[] = conversations.map((room) => {
-    const person = directory.room(room);
-    return {
-      id: room.id, title: person.name, section: "会话", person, keywords: person.handle,
-      run() { select(room.id); useUIStore.getState().focusChat(); open(null); },
-    };
-  });
+  const commands: Command[] = conversations
+    .filter((room) => agentsEnabled || room.kind !== "agent_dm")
+    .map((room) => {
+      const person = directory.room(room);
+      return {
+        id: room.id, title: person.name, section: "会话", person,
+        keywords: [person.handle, person.chatNo, person.groupNo, person.realName].filter(Boolean).join(" "),
+        run() { select(room.id); useUIStore.getState().focusChat(); open(null); },
+      };
+    });
   commands.push(
     { id: "friends", title: "好友", icon: UserRoundPlus, section: "快捷操作", run: () => open("friends") },
     { id: "group", title: "创建群聊", icon: UsersRound, section: "快捷操作", run: () => open("group") },
+  );
+  if (agentsEnabled) commands.push(
     { id: "agents", title: "Agent 中心", icon: Cpu, section: "快捷操作", run: () => open("agents") },
+  );
+  commands.push(
     { id: "settings", title: "设置", icon: Settings2, section: "快捷操作", run: () => open("settings") },
   );
   if (canAdmin(user.role)) commands.push({
@@ -61,7 +69,7 @@ export function CommandPalette({ user }: { user: User }) {
         <Icon icon={Search} size={19} />
         <input data-initial-focus role="combobox" aria-expanded="true" aria-controls="command-results"
           aria-activedescendant={results.length ? "command-" + active : undefined}
-          aria-label="搜索会话与命令" placeholder="搜索会话与命令…" value={search}
+          aria-label="搜索会话与命令" placeholder="搜索会话、HJM 号、群号与命令…" value={search}
           onChange={(event) => { setSearch(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || !results.length) return;

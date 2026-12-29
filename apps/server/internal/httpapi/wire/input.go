@@ -24,7 +24,7 @@ func object(data []byte) (fields, bool) {
 			return nil, false
 		}
 		switch k {
-		case "user_id", "agent_id", "actor_id", "approval_id", "conversation_id", "addressee_id", "reply_to_message_id":
+		case "user_id", "agent_id", "actor_id", "approval_id", "conversation_id", "addressee_id", "reply_to_message_id", "new_owner_id", "attachment_id":
 			// uuid.UUID also accepts unhyphenated and URN forms.
 			var id string
 			if err := jsonv2.Unmarshal(v, &id); err != nil || len(id) != 36 {
@@ -77,7 +77,7 @@ func validObjects(raw jsontext.Value, blocks bool) bool {
 	return true
 }
 
-func validInput(data []byte, kind string) bool {
+func validInput(data []byte, required string) bool {
 	obj, ok := object(data)
 	if !ok {
 		return false
@@ -88,21 +88,20 @@ func validInput(data []byte, kind string) bool {
 	if v := obj["members"]; v != nil && !validObjects(v, false) {
 		return false
 	}
-	// Other required values cannot legally equal the Go zero value and
-	// are checked by the service. These three explicitly allow 0 or false.
-	switch kind {
-	case protocol.ClientConversationSync:
-		return obj["after_seq"] != nil
-	case protocol.ClientConversationRead:
-		return obj["read_seq"] != nil
-	case protocol.ClientTypingUpdate:
-		return obj["is_typing"] != nil
-	}
-	return true
+	// A required field that allows a Go zero value cannot be checked by
+	// inspecting the decoded DTO alone.
+	return required == "" || obj[required] != nil
 }
 
 func DecodeBody(data []byte, target any) bool {
-	return jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true)) == nil && validInput(data, "")
+	var required string
+	switch target.(type) {
+	case *protocol.UpdateFriendRemarkRequest:
+		required = "remark"
+	case *protocol.ToggleReactionRequest:
+		required = "active"
+	}
+	return jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true)) == nil && validInput(data, required)
 }
 
 func DecodeClient(data []byte) (protocol.Envelope, any, bool) {
@@ -116,7 +115,16 @@ func DecodeClient(data []byte) (protocol.Envelope, any, bool) {
 		}
 	}
 	payload, err := env.DecodeClientToServer()
-	if err != nil || !validInput(env.Payload, env.Type) {
+	var required string
+	switch env.Type {
+	case protocol.ClientConversationSync:
+		required = "after_seq"
+	case protocol.ClientConversationRead:
+		required = "read_seq"
+	case protocol.ClientTypingUpdate:
+		required = "is_typing"
+	}
+	if err != nil || !validInput(env.Payload, required) {
 		return env, nil, false
 	}
 	return env, payload, true

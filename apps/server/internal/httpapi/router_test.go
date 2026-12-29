@@ -110,7 +110,7 @@ func (a apiTest) register(name string) protocol.AuthResponse {
 	a.t.Helper()
 	var out protocol.AuthResponse
 	a.call("POST", "/auth/register", "", protocol.RegisterRequest{
-		Username: name, DisplayName: name, Email: name + "@example.invalid", Password: "password",
+		Username: new(name), DisplayName: name, Email: name + "@example.invalid", Password: "password",
 	}, 201, &out)
 	if out.User.ID == uuid.Nil || out.RefreshToken == "" || out.AccessToken == "" {
 		a.t.Fatal("empty session")
@@ -166,7 +166,7 @@ func readSocket(t *testing.T, c *websocket.Conn) (protocol.Envelope, error) {
 func TestHTTPAuthFriendsAndConversations(t *testing.T) {
 	api := newAPI(t, nil)
 	api.call("POST", "/auth/register", "", protocol.RegisterRequest{
-		Username: "invalid", Email: "me@local", Password: "test", DisplayName: "Invalid",
+		Username: new("invalid"), Email: "me@local", Password: "test", DisplayName: "Invalid",
 	}, 400, nil)
 	alice, bob := api.register("alice"), api.register("bobby")
 	var login, rotated protocol.AuthResponse

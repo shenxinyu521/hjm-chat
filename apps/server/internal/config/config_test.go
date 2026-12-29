@@ -9,7 +9,7 @@ import (
 
 func validEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"SERVER_ADDR", "REFRESH_TOKEN_TTL_HOURS", "BOOTSTRAP_ADMIN_EMAIL", "CORS_ALLOWED_ORIGINS"} {
+	for _, key := range []string{"SERVER_ADDR", "REFRESH_TOKEN_TTL_HOURS", "BOOTSTRAP_ADMIN_EMAIL", "CORS_ALLOWED_ORIGINS", "UPLOAD_DIR", "MAX_UPLOAD_MB"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("DATABASE_URL", "postgres://localhost/example_test?sslmode=disable")
@@ -40,6 +40,29 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestUploadConfig(t *testing.T) {
+	validEnv(t)
+	for _, tc := range []struct {
+		dir, mb, wantDir string
+		wantBytes        int64
+	}{
+		{"", "", "./.data/uploads", 25 << 20},
+		{" ./附件 目录 ", "1", "./附件 目录", 1 << 20},
+		{"/srv/private/uploads", "100", "/srv/private/uploads", 100 << 20},
+	} {
+		t.Setenv("UPLOAD_DIR", tc.dir)
+		t.Setenv("MAX_UPLOAD_MB", tc.mb)
+		cfg, err := Load()
+		if err != nil || cfg.UploadDir != tc.wantDir || cfg.MaxUploadBytes != tc.wantBytes {
+			t.Errorf("upload config for %q, %q: got %q, %d, %v", tc.dir, tc.mb, cfg.UploadDir, cfg.MaxUploadBytes, err)
+		}
+	}
+	// os.Setenv itself refuses embedded NULs.
+	if _, err := uploadDir("uploads\x00bad"); err == nil {
+		t.Fatal("accepted NUL in upload path")
+	}
+}
+
 func TestInvalidConfig(t *testing.T) {
 	validEnv(t)
 	for key, values := range map[string][]string{
@@ -47,6 +70,8 @@ func TestInvalidConfig(t *testing.T) {
 		"DATABASE_URL":            {"", "not-a-dsn", "postgres://u:sensitive@localhost/db?sslmode=invalid"},
 		"JWT_SECRET":              {"", "sensitive", strings.Repeat(" ", 64)},
 		"REFRESH_TOKEN_TTL_HOURS": {"0", "1.1", "-5", "999999999999"},
+		"UPLOAD_DIR":              {"sensitive\r\npath", "\tuploads", "uploads\n", "a\x7fb", "a\u0085b"},
+		"MAX_UPLOAD_MB":           {"0", "101", "-1", "1.5", "1MB", "999999999999"},
 		"BOOTSTRAP_ADMIN_EMAIL":   {"invalid", "User <user@example.org>"},
 		"CORS_ALLOWED_ORIGINS":    {"*", "https://example.org/path", "https://u@foo", "http://localhost:99999", "file:///a"},
 	} {

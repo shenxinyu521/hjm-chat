@@ -68,8 +68,8 @@ func (s *Store) AdminUsers(ctx context.Context, actor AdminActor, q protocol.Adm
 	return adminTx(ctx, s, actor, auditEntry{action: "admin.users.list", targetType: "user", targetID: "all"},
 		func(tx pgx.Tx) (protocol.AdminListUsersResponse, error) {
 			return one[protocol.AdminListUsersResponse](ctx, tx, `WITH filtered AS (
-                SELECT id,username,display_name,avatar_url,email,role,status,created_at,updated_at FROM users
-                WHERE ($1::text IS NULL OR strpos(lower(username::text),lower($1))>0
+                SELECT id,chat_no,username,display_name,avatar_url,bio,email,role,status,created_at,updated_at FROM users
+                WHERE ($1::text IS NULL OR strpos(chat_no,$1)>0 OR strpos(lower(username::text),lower($1))>0
                     OR strpos(lower(display_name),lower($1))>0 OR strpos(lower(email::text),lower($1))>0)
                 AND ($2::text IS NULL OR status=$2)
             ), page AS (SELECT * FROM filtered ORDER BY created_at DESC,id LIMIT COALESCE($3,50) OFFSET COALESCE($4::bigint,0))
@@ -113,6 +113,20 @@ func (s *Store) AuditLogs(ctx context.Context, actor AdminActor, q protocol.Admi
 		})
 }
 
+func (s *Store) AssignUserChatNo(ctx context.Context, actor AdminActor, id uuid.UUID, no string) (protocol.User, error) {
+	entry := auditEntry{action: "admin.user.assign_chat_no", targetType: "user", targetID: id.String(),
+		metadata: map[string]any{"new_chat_no": no}}
+	return adminTx(ctx, s, actor, entry, func(tx pgx.Tx) (protocol.User, error) {
+		var old string
+		if err := tx.QueryRow(ctx, "SELECT chat_no FROM users WHERE id=$1 FOR UPDATE", id).Scan(&old); err != nil {
+			return protocol.User{}, fmt.Errorf("lock user for number assignment: %w", err)
+		}
+		entry.metadata["old_chat_no"] = old
+		return one[protocol.User](ctx, tx, `UPDATE users SET chat_no=$2,updated_at=now() WHERE id=$1
+            RETURNING id,chat_no,username,email,display_name,avatar_url,bio,role,status,created_at,updated_at`, id, no)
+	})
+}
+
 func (s *Store) SetUserStatus(ctx context.Context, actor AdminActor, id uuid.UUID, status protocol.UserStatus) (protocol.User, error) {
 	action := "admin.user.activate"
 	if status == protocol.UserStatusSuspended {
@@ -136,7 +150,7 @@ func (s *Store) SetUserStatus(ctx context.Context, actor AdminActor, id uuid.UUI
 			}
 		}
 		out, err := one[protocol.User](ctx, tx, `UPDATE users SET status=$2,updated_at=now() WHERE id=$1
-            RETURNING id,username,email,display_name,avatar_url,role,status,created_at,updated_at`, id, status)
+            RETURNING id,chat_no,username,email,display_name,avatar_url,bio,role,status,created_at,updated_at`, id, status)
 		if err != nil {
 			return out, err
 		}

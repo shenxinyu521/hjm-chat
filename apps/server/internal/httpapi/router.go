@@ -20,10 +20,17 @@ type RouterOptions struct {
 	Services       *service.Services
 	ClientWS       *ws.Client
 
-	// Track B receives the root path space with the REST timeout applied.
-	// The supplied middleware performs both authentication and enforcement.
+	// Agent management endpoints share the REST timeout and authentication.
 	MountAgentRoutes func(chi.Router, func(http.Handler) http.Handler, func(context.Context) (uuid.UUID, bool))
 	AgentWSHandler   http.Handler
+
+	// Uploads and downloads have their own 60-second timeout.
+	MountAttachmentRoutes func(
+		r chi.Router,
+		requireAuth func(http.Handler) http.Handler,
+		userIDFromCtx func(context.Context) (uuid.UUID, bool),
+		tryAuth func(*http.Request) (uuid.UUID, bool),
+	)
 }
 
 func NewRouter(opts RouterOptions) http.Handler {
@@ -35,14 +42,15 @@ func NewRouter(opts RouterOptions) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed")
 	})
+	auth := AuthMiddleware(opts.Services.Auth)
+	require := func(next http.Handler) http.Handler { return auth(RequireAuth(next)) }
 	r.Group(func(rest chi.Router) {
 		rest.Use(middleware.Timeout(15*time.Second), noStore)
 		rest.Get("/api/v1/healthz", Health(opts.DB))
 		mountAuth(rest, opts.Services.Auth)
-		auth := AuthMiddleware(opts.Services.Auth)
-		require := func(next http.Handler) http.Handler { return auth(RequireAuth(next)) }
 		rest.Group(func(protected chi.Router) {
 			protected.Use(require)
+			mountAccount(protected, opts.Services.Auth)
 			mountIM(protected, opts)
 			mountAdmin(protected.With(RequireRole("owner", "admin")), opts)
 		})
@@ -50,6 +58,10 @@ func NewRouter(opts RouterOptions) http.Handler {
 			opts.MountAgentRoutes(rest, require, UserIDFromContext)
 		}
 	})
+	if opts.MountAttachmentRoutes != nil {
+		files := r.With(middleware.Timeout(60*time.Second), noStore)
+		opts.MountAttachmentRoutes(files, require, UserIDFromContext, TryAuthFunc(opts.Services.Auth))
+	}
 	r.Get("/ws/client", opts.ClientWS.ServeHTTP)
 	if opts.AgentWSHandler != nil {
 		r.Get("/ws/agent", opts.AgentWSHandler.ServeHTTP)

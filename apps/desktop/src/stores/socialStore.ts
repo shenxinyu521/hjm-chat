@@ -8,16 +8,24 @@ import { api } from "./authStore";
 interface SocialState {
   friends: PublicUser[];
   requests: FriendRequest[];
+  blocked: PublicUser[];
   agents: Agent[];
   results: PublicUser[];
   secret: AgentTokenResponse | null;
   loadingFriends: boolean;
+  loadingBlocked: boolean;
   loadingAgents: boolean;
   searching: boolean;
   friendError: string;
+  blockedError: string;
   agentError: string;
   searchError: string;
   loadFriends(): Promise<void>;
+  loadBlocked(): Promise<void>;
+  updateRemark(userId: string, remark: string): Promise<void>;
+  removeFriend(userId: string): Promise<void>;
+  blockUser(userId: string): Promise<void>;
+  unblockUser(userId: string): Promise<void>;
   loadAgents(): Promise<void>;
   search(q: string): Promise<void>;
   requestFriend(id: string): Promise<void>;
@@ -32,14 +40,15 @@ interface SocialState {
 }
 
 const initial = {
-  friends: [], requests: [], agents: [], results: [], secret: null,
-  loadingFriends: false, loadingAgents: false, searching: false,
-  friendError: "", agentError: "", searchError: "",
+  friends: [], requests: [], blocked: [], agents: [], results: [], secret: null,
+  loadingFriends: false, loadingBlocked: false, loadingAgents: false, searching: false,
+  friendError: "", blockedError: "", agentError: "", searchError: "",
 };
 
 export const useSocialStore = create<SocialState>((set, get) => {
   let epoch = 0;
   let friendsVersion = 0;
+  let blockedVersion = 0;
   let agentsVersion = 0;
   let queryVersion = 0;
   let searchController: AbortController | undefined;
@@ -69,6 +78,55 @@ export const useSocialStore = create<SocialState>((set, get) => {
       } finally {
         if (version === friendsVersion) set({ loadingFriends: false });
       }
+    },
+    async loadBlocked() {
+      const version = ++blockedVersion;
+      set({ loadingBlocked: true, blockedError: "" });
+      try {
+        const { friends } = await api.request("listBlockedUsers");
+        if (version === blockedVersion) set({ blocked: friends });
+      } catch (error) {
+        if (version === blockedVersion) set({ blockedError: errorText(error) });
+      } finally {
+        if (version === blockedVersion) set({ loadingBlocked: false });
+      }
+    },
+    async updateRemark(userId, remark) {
+      const current = epoch;
+      await api.request("updateFriendRemark", { path: { userId }, body: { remark } });
+      if (current !== epoch) return;
+      friendsVersion++;
+      set(({ friends }) => ({
+        friends: friends.map((friend) => friend.id === userId ? { ...friend, remark } : friend),
+        loadingFriends: false,
+      }));
+    },
+    async removeFriend(userId) {
+      const current = epoch;
+      await api.request("removeFriend", { path: { userId } });
+      if (current !== epoch) return;
+      friendsVersion++;
+      set(({ friends }) => ({ friends: friends.filter((f) => f.id !== userId), loadingFriends: false }));
+    },
+    async blockUser(userId) {
+      const current = epoch;
+      await api.request("blockUser", { path: { userId } });
+      if (current !== epoch) return;
+      friendsVersion++;
+      set(({ friends, requests }) => ({
+        friends: friends.filter((f) => f.id !== userId),
+        requests: requests.filter(({ friendship }) =>
+          friendship.requester_id !== userId && friendship.addressee_id !== userId),
+        loadingFriends: false,
+      }));
+      await get().loadBlocked();
+    },
+    async unblockUser(userId) {
+      const current = epoch;
+      await api.request("unblockUser", { path: { userId } });
+      if (current !== epoch) return;
+      blockedVersion++;
+      set(({ blocked }) => ({ blocked: blocked.filter((f) => f.id !== userId), loadingBlocked: false }));
     },
     async loadAgents() {
       const version = ++agentsVersion;
@@ -139,6 +197,7 @@ export const useSocialStore = create<SocialState>((set, get) => {
     reset() {
       epoch++;
       friendsVersion++;
+      blockedVersion++;
       agentsVersion++;
       queryVersion++;
       searchController?.abort();

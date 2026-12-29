@@ -9,9 +9,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -32,6 +35,7 @@ const (
 
 var (
 	usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
+	numericUsername = regexp.MustCompile(`^[0-9]+$`)
 	// Match the frozen RegisterRequest and User z.email() profile. A mailbox
 	// accepted by net/mail (e.g. me@local) may be unreadable by the client.
 	emailPattern = regexp.MustCompile(`^([A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$`)
@@ -45,17 +49,20 @@ type AuthService struct {
 	secret     []byte
 	refreshTTL time.Duration
 	bootstrap  string
+	disconnect func(uuid.UUID, ...uuid.UUID)
 }
 
 type accessClaims struct {
 	jwt.RegisteredClaims
 	Role protocol.Role `json:"role"`
+	SID  *string       `json:"sid,omitempty"`
 }
 
-// A session binds the JWT jti to the live refresh session, not just its owner.
+// ID is the JWT jti. Older tokens also used it as the refresh session ID.
 type Session struct {
 	User      protocol.User
 	ID        uuid.UUID
+	SessionID uuid.UUID
 	ExpiresAt time.Time
 }
 
@@ -134,7 +141,7 @@ func (a *AuthService) sign(user protocol.User, session store.NewSession, refresh
 	exp := now.Add(accessTTL)
 	claims := accessClaims{RegisteredClaims: jwt.RegisteredClaims{
 		Subject: user.ID.String(), ID: session.ID.String(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
-	}, Role: user.Role}
+	}, Role: user.Role, SID: new(session.ID.String())}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(a.secret)
 	if err != nil {
 		return protocol.AuthResponse{}, fmt.Errorf("sign access token: %w", err)
@@ -144,7 +151,14 @@ func (a *AuthService) sign(user protocol.User, session store.NewSession, refresh
 
 func (a *AuthService) Register(ctx context.Context, in protocol.RegisterRequest) (protocol.AuthResponse, error) {
 	var empty protocol.AuthResponse
-	if !emailPattern.MatchString(in.Email) || !usernamePattern.MatchString(in.Username) ||
+	username := ""
+	if in.Username != nil {
+		username = *in.Username
+		if !usernamePattern.MatchString(username) || numericUsername.MatchString(username) {
+			return empty, ErrInvalid
+		}
+	}
+	if !emailPattern.MatchString(in.Email) ||
 		strings.TrimSpace(in.DisplayName) == "" || in.Password == "" || in.InviteCode != nil && *in.InviteCode == "" {
 		return empty, ErrInvalid
 	}
@@ -157,7 +171,7 @@ func (a *AuthService) Register(ctx context.Context, in protocol.RegisterRequest)
 		return empty, err
 	}
 	user, err := a.store.Register(ctx, store.Registration{
-		Username: in.Username, Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, InviteCode: in.InviteCode,
+		Username: username, Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, InviteCode: in.InviteCode,
 		BootstrapAdminEmail: a.bootstrap,
 	}, next)
 	if err != nil {
@@ -192,7 +206,7 @@ func (a *AuthService) Login(ctx context.Context, in protocol.LoginRequest) (prot
 	if err != nil {
 		return empty, err
 	}
-	user, err := a.store.Login(ctx, id, next)
+	user, err := a.store.LoginVerified(ctx, id, next, hash)
 	if err != nil {
 		return empty, err
 	}
@@ -208,18 +222,29 @@ func (a *AuthService) Refresh(ctx context.Context, in protocol.RefreshRequest) (
 	if err != nil {
 		return empty, err
 	}
-	user, err := a.store.RotateSession(ctx, tokenHash(in.RefreshToken), next)
+	user, previous, err := a.store.RotateSessionWithID(ctx, tokenHash(in.RefreshToken), next)
 	if err != nil {
 		return empty, err
 	}
+	a.endSessions(user.ID, previous)
 	return a.sign(user, next, token)
+}
+
+func (a *AuthService) endSessions(userID uuid.UUID, ids ...uuid.UUID) {
+	if a.disconnect != nil && len(ids) > 0 {
+		a.disconnect(userID, ids...)
+	}
 }
 
 func (a *AuthService) Logout(ctx context.Context, in protocol.LogoutRequest) error {
 	if in.RefreshToken == "" {
 		return ErrInvalid
 	}
-	return a.store.Logout(ctx, tokenHash(in.RefreshToken))
+	userID, id, err := a.store.RevokeRefreshToken(ctx, tokenHash(in.RefreshToken))
+	if err == nil && id != uuid.Nil {
+		a.endSessions(userID, id)
+	}
+	return err
 }
 
 func (a *AuthService) Authenticate(ctx context.Context, raw string) (Session, error) {
@@ -237,21 +262,103 @@ func (a *AuthService) Authenticate(ctx context.Context, raw string) (Session, er
 	if err != nil {
 		return Session{}, ErrUnauthorized
 	}
-	sessionID, err := uuid.Parse(claims.ID)
-	if err != nil {
+	tokenID, err := uuid.Parse(claims.ID)
+	if err != nil || tokenID == uuid.Nil {
 		return Session{}, ErrUnauthorized
+	}
+	sessionID := tokenID
+	if claims.SID != nil {
+		sessionID, err = uuid.Parse(*claims.SID)
+		if err != nil || sessionID == uuid.Nil {
+			return Session{}, ErrUnauthorized
+		}
 	}
 	user, err := a.store.SessionUser(ctx, userID, sessionID)
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{User: user, ID: sessionID, ExpiresAt: claims.ExpiresAt.Time}, nil
+	return Session{User: user, ID: tokenID, SessionID: sessionID, ExpiresAt: claims.ExpiresAt.Time}, nil
 }
 
 func (a *AuthService) CheckSession(ctx context.Context, session Session) error {
 	if !time.Now().Before(session.ExpiresAt) {
 		return ErrUnauthorized
 	}
-	_, err := a.store.SessionUser(ctx, session.User.ID, session.ID)
+	_, err := a.store.SessionUser(ctx, session.User.ID, session.SessionID)
+	return err
+}
+
+func validAvatar(raw *string) bool {
+	if raw == nil || *raw == "" {
+		return true
+	}
+	if strings.IndexFunc(*raw, unicode.IsSpace) >= 0 || strings.Contains(*raw, `\`) {
+		return false
+	}
+	u, err := url.Parse(*raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "http" || u.Scheme == "https" {
+		return u.Hostname() != "" && u.User == nil
+	}
+	id, ok := strings.CutPrefix(u.Path, "/api/v1/attachments/")
+	if !ok || u.Scheme != "" || u.Host != "" || u.RawPath != "" || len(id) != 36 {
+		return false
+	}
+	attachmentID, err := uuid.Parse(id)
+	return err == nil && attachmentID != uuid.Nil
+}
+
+func (a *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, in protocol.UpdateProfileRequest) (protocol.User, error) {
+	if in.DisplayName == nil && in.Bio == nil && in.AvatarURL == nil ||
+		in.Bio != nil && utf8.RuneCountInString(*in.Bio) > 280 || !validAvatar(in.AvatarURL) {
+		return protocol.User{}, ErrInvalid
+	}
+	if in.DisplayName != nil {
+		name := strings.TrimSpace(*in.DisplayName)
+		if name == "" || utf8.RuneCountInString(name) > 64 {
+			return protocol.User{}, ErrInvalid
+		}
+		in.DisplayName = &name
+	}
+	return a.store.UpdateProfile(ctx, userID, in)
+}
+
+func (a *AuthService) ChangePassword(ctx context.Context, userID, currentID uuid.UUID, in protocol.ChangePasswordRequest) error {
+	if in.CurrentPassword == "" || utf8.RuneCountInString(in.NewPassword) < 8 || in.CurrentPassword == in.NewPassword {
+		return ErrInvalid
+	}
+	old, err := a.store.PasswordHash(ctx, userID)
+	if err != nil {
+		return err
+	}
+	ok, err := verifyPassword(ctx, old, in.CurrentPassword)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrCredentials
+	}
+	next, err := hashPassword(ctx, in.NewPassword)
+	if err != nil {
+		return err
+	}
+	ids, err := a.store.ChangePassword(ctx, userID, currentID, old, next)
+	if err == nil {
+		a.endSessions(userID, ids...)
+	}
+	return err
+}
+
+func (a *AuthService) ListSessions(ctx context.Context, userID, currentID uuid.UUID) ([]protocol.SessionInfo, error) {
+	return a.store.ListSessions(ctx, userID, currentID)
+}
+
+func (a *AuthService) RevokeSession(ctx context.Context, userID, id uuid.UUID) error {
+	err := a.store.RevokeSession(ctx, userID, id)
+	if err == nil {
+		a.endSessions(userID, id)
+	}
 	return err
 }

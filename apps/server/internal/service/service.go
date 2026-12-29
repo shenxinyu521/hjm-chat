@@ -33,11 +33,24 @@ type Hooks struct {
 }
 
 type Services struct {
-	Auth     *AuthService
-	Messages *MessageService
-	store    *store.Store
-	events   bus.EventBus
-	hooks    Hooks
+	Auth              *AuthService
+	Messages          *MessageService
+	store             *store.Store
+	events            bus.EventBus
+	hooks             Hooks
+	membershipChanged func(...uuid.UUID)
+}
+
+// ClientGateway is bound once at startup. Membership and revocation changes
+// take effect on connected clients only after the store transaction commits.
+type ClientGateway interface {
+	NotifyMembershipChanged(...uuid.UUID)
+	DisconnectSessions(uuid.UUID, ...uuid.UUID)
+}
+
+func (s *Services) BindClientGateway(gateway ClientGateway) {
+	s.membershipChanged = gateway.NotifyMembershipChanged
+	s.Auth.disconnect = gateway.DisconnectSessions
 }
 
 func New(st *store.Store, cfg config.Config, events bus.EventBus, hooks Hooks) *Services {
@@ -100,6 +113,12 @@ func ErrorDetail(ctx context.Context, err error) protocol.ErrorDetail {
 		return protocol.ErrorDetail{Code: "invalid_credentials", Message: "Invalid username or password"}
 	case errors.Is(err, store.ErrSuspended):
 		return protocol.ErrorDetail{Code: "suspended", Message: "Account suspended"}
+	case errors.Is(err, store.ErrBlocked):
+		return protocol.ErrorDetail{Code: "blocked", Message: "Direct messages are blocked"}
+	case errors.Is(err, store.ErrDisbanded):
+		return protocol.ErrorDetail{Code: "conversation_disbanded", Message: "This group has been disbanded"}
+	case errors.Is(err, store.ErrRecallExpired):
+		return protocol.ErrorDetail{Code: "recall_window_expired", Message: "The two-minute recall window has expired"}
 	case errors.Is(err, ErrForbidden):
 		return protocol.ErrorDetail{Code: "forbidden", Message: "Access denied"}
 	case errors.Is(err, store.ErrInvite):

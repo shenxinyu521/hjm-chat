@@ -36,7 +36,7 @@ func setup(t *testing.T, hooks service.Hooks) (*service.Services, *pgxpool.Pool,
 }
 
 func registration(name string) protocol.RegisterRequest {
-	return protocol.RegisterRequest{Username: name, Email: name + "@example.invalid", Password: "local test password", DisplayName: name, DeviceName: new("workstation")}
+	return protocol.RegisterRequest{Username: new(name), Email: name + "@example.invalid", Password: "local test password", DisplayName: name, DeviceName: new("workstation")}
 }
 
 func TestRegistrationCredentialsAndRefresh(t *testing.T) {
@@ -194,11 +194,11 @@ func TestInviteOnlyAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.InviteCode = &fresh.Code
-	req.Username = first.User.Username
+	req.Username = new(first.User.Username)
 	if _, err := s.Auth.Register(ctx, req); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate user: %v", err)
 	}
-	req.Username = "member"
+	req.Username = new("member")
 	member, err := s.Auth.Register(ctx, req)
 	if err != nil || member.User.Role != protocol.RoleMember {
 		t.Fatalf("join: %v %v", member.User.Role, err)

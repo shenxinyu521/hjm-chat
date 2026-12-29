@@ -69,7 +69,7 @@ func TestStage2Binding(t *testing.T) {
 		return b
 	}
 	auth := fromJSON[protocol.AuthResponse](t, post("auth/register", protocol.RegisterRequest{
-		Username: "owner01", Email: "owner01@example.invalid", DisplayName: "Owner", Password: uuid.NewString(),
+		Username: new("owner01"), Email: "owner01@example.invalid", DisplayName: "Owner", Password: uuid.NewString(),
 	}, 201))
 	access = auth.AccessToken
 	a := fromJSON[protocol.AgentTokenResponse](t, post("agents", protocol.CreateAgentRequest{Handle: "ops", DisplayName: "ops"}, 201))

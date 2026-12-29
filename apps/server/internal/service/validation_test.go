@@ -62,13 +62,13 @@ func TestInvalidPHCAndAuthenticationInputs(t *testing.T) {
 	}
 	var auth AuthService
 	for _, in := range []protocol.RegisterRequest{
-		{Username: "no", Email: "valid@example.invalid", Password: "123", DisplayName: "short"},
-		{Username: "valid", Email: "not-an-address", Password: "123", DisplayName: "missing email"},
-		{Username: "valid", Email: "me@local", Password: "123", DisplayName: "missing suffix"},
-		{Username: "valid", Email: "me@example.c", Password: "123", DisplayName: "short suffix"},
-		{Username: "valid", Email: "me..tag@example.com", Password: "123", DisplayName: "invalid local part"},
-		{Username: "valid", Email: "valid@example.invalid", Password: "123", DisplayName: " "},
-		{Username: "valid", Email: "valid@example.invalid", Password: "123", DisplayName: "valid", InviteCode: new("")},
+		{Username: new("no"), Email: "valid@example.invalid", Password: "123", DisplayName: "short"},
+		{Username: new("valid"), Email: "not-an-address", Password: "123", DisplayName: "missing email"},
+		{Username: new("valid"), Email: "me@local", Password: "123", DisplayName: "missing suffix"},
+		{Username: new("valid"), Email: "me@example.c", Password: "123", DisplayName: "short suffix"},
+		{Username: new("valid"), Email: "me..tag@example.com", Password: "123", DisplayName: "invalid local part"},
+		{Username: new("valid"), Email: "valid@example.invalid", Password: "123", DisplayName: " "},
+		{Username: new("valid"), Email: "valid@example.invalid", Password: "123", DisplayName: "valid", InviteCode: new("")},
 	} {
 		if _, err := auth.Register(ctx, in); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid registration: %v", err)

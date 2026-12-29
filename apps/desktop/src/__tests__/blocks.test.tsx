@@ -5,6 +5,7 @@ import type { ActionCardBlock, Approval } from "@hjm/protocol";
 import { RichBlockRenderer } from "../components/chat/RichBlockRenderer";
 import { useAuthStore } from "../stores/authStore";
 import { socket, useChatStore } from "../stores/chatStore";
+import { useUIStore } from "../stores/uiStore";
 
 const card: ActionCardBlock = {
   type: "action_card", id: "card", approval_id: crypto.randomUUID(), risk_level: "high", title: "配置变更",
@@ -19,6 +20,7 @@ const approval: Approval = {
 
 afterEach(() => {
   useChatStore.getState().reset();
+  useUIStore.getState().reset();
   useAuthStore.setState({ session: null });
 });
 
@@ -105,7 +107,7 @@ describe("rich message blocks", () => {
 
   it("falls back to REST while offline and never exposes the agent-only payload", async () => {
     useAuthStore.setState({ session: {
-      user: { id: crypto.randomUUID(), username: "member", display_name: "Member", email: "m@example.com",
+      user: { id: crypto.randomUUID(), chat_no: "100002", username: "member", display_name: "Member", email: "m@example.com",
         created_at: ts, updated_at: ts, role: "member", status: "active", avatar_url: "" },
       access_token: "test-access", refresh_token: "test-refresh", expires_at: ts,
     } });
@@ -124,5 +126,27 @@ describe("rich message blocks", () => {
       type: "embed_card", id: "e", title: "备忘.md", subtitle: "今天更新", badge: "本地 MCP",
     }} />);
     for (const text of ["备忘.md", "今天更新", "本地 MCP"]) expect(screen.getByText(text)).toBeVisible();
+  });
+
+  it("renders image thumbnails that open the lightbox and file cards with download links", () => {
+    const { rerender } = render(<RichBlockRenderer block={{
+      type: "image", id: "img1", attachment_id: crypto.randomUUID(),
+      url: "/api/v1/attachments/demo?exp=999&sig=abc", filename: "shot.png",
+      mime_type: "image/png", size_bytes: 2048, width: 640, height: 360,
+    }} />);
+    fireEvent.click(screen.getByRole("button", { name: "查看大图 shot.png" }));
+    expect(useUIStore.getState().lightboxUrl).toEqual({
+      url: "/api/v1/attachments/demo?exp=999&sig=abc",
+      filename: "shot.png",
+    });
+    rerender(<RichBlockRenderer block={{
+      type: "file", id: "file1", attachment_id: crypto.randomUUID(),
+      url: "/api/v1/attachments/doc?exp=999&sig=abc", filename: "spec.pdf",
+      mime_type: "application/pdf", size_bytes: 4096,
+    }} />);
+    expect(screen.getByText("spec.pdf")).toBeVisible();
+    expect(screen.getByText("4 KB · PDF")).toBeVisible();
+    expect(screen.getByRole("link", { name: "下载 spec.pdf" }))
+      .toHaveAttribute("href", "/api/v1/attachments/doc?exp=999&sig=abc&download=true");
   });
 });

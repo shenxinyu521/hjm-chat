@@ -52,7 +52,7 @@ func setup(t *testing.T, hooks service.Hooks) fixture {
 
 func (f fixture) user(t *testing.T, name string) protocol.AuthResponse {
 	t.Helper()
-	user, err := f.s.Auth.Register(t.Context(), protocol.RegisterRequest{Username: name, Email: name + "@example.invalid", Password: "test", DisplayName: name})
+	user, err := f.s.Auth.Register(t.Context(), protocol.RegisterRequest{Username: new(name), Email: name + "@example.invalid", Password: "test", DisplayName: name})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 import type {
   Actor, AgentContextPolicy, Approval, ApprovalDecision, Conversation, ConversationMember,
-  Message, ServerToClientFrame, TypingUpdatedPayload,
+  Message, MessageResponse, RichBlock, ServerToClientFrame, TypingUpdatedPayload,
+  UpdateConversationPreferencesRequest, UpdateConversationRequest,
 } from "@hjm/protocol";
 import { create } from "zustand";
 import { ApiError, detailText, errorText } from "../api/httpClient";
@@ -8,8 +9,8 @@ import { WsClient, type ConnectionStatus } from "../api/wsClient";
 import { api, useAuthStore } from "./authStore";
 import { useSocialStore } from "./socialStore";
 import {
-  applyApproval, applyDelta, emptyTimeline, historyCursor, latestSeq, mergeMessages, readSeq,
-  withApprovalStatus, type ChatMessage, type Timeline,
+  applyApproval, applyDelta, blockText, emptyTimeline, historyCursor, latestSeq, mergeMessages, readSeq,
+  replyPreview, sortConversations, withApprovalStatus, type ChatMessage, type Timeline,
 } from "./timeline";
 
 interface DecisionState {
@@ -32,6 +33,7 @@ interface ChatState {
   approvals: Record<string, Approval>;
   decisions: Record<string, DecisionState>;
   drafts: Record<string, string>;
+  replyTo: Record<string, ChatMessage | undefined>;
   start(userId: string): void;
   reset(): void;
   resume(): void;
@@ -42,13 +44,24 @@ interface ChatState {
   sync(id: string, after?: number): void;
   markRead(id: string): void;
   send(id: string, text: string): void;
+  sendBlocks(id: string, blocks: RichBlock[], plainText?: string): void;
   retry(id: string, clientId: string): void;
   setDraft(id: string, text: string): void;
+  setReplyTo(id: string, message: ChatMessage | null): void;
+  editMessage(conversationId: string, messageId: string, text: string): Promise<Message>;
+  recallMessage(conversationId: string, messageId: string): Promise<Message>;
+  toggleReaction(conversationId: string, messageId: string, emoji: string): Promise<Message>;
   setTyping(id: string, typing: boolean): void;
   decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
   addMembers(id: string, members: Actor[]): Promise<void>;
   removeMember(id: string, actor: Actor): Promise<void>;
   changePolicy(id: string, agentId: string, policy: AgentContextPolicy): Promise<void>;
+  updateConversation(id: string, body: UpdateConversationRequest): Promise<Conversation>;
+  updateMemberRole(id: string, userId: string, role: "admin" | "member"): Promise<void>;
+  transferOwner(id: string, newOwnerId: string): Promise<Conversation>;
+  leaveGroup(id: string): Promise<void>;
+  disbandGroup(id: string): Promise<void>;
+  updatePreferences(id: string, body: UpdateConversationPreferencesRequest): Promise<void>;
   receive(frame: ServerToClientFrame): void;
 }
 
@@ -56,7 +69,7 @@ function initialState() {
   return {
     userId: "", connection: "offline" as const, notice: "", conversations: [], activeId: null,
     loading: false, listError: "", timelines: {}, onlineUsers: new Set<string>(), onlineAgents: new Set<string>(),
-    typing: {}, approvals: {}, decisions: {}, drafts: {},
+    typing: {}, approvals: {}, decisions: {}, drafts: {}, replyTo: {},
   };
 }
 
@@ -72,12 +85,15 @@ export const socket: WsClient = new WsClient({
   onResume: () => useChatStore.getState().resume(),
 });
 
-function byRecent(a: Conversation, b: Conversation) {
-  return Date.parse(b.last_message_at ?? b.created_at) - Date.parse(a.last_message_at ?? a.created_at);
-}
-
 function sameActor(a: Actor, b: Actor) {
   return a.actor_id === b.actor_id && a.actor_kind === b.actor_kind;
+}
+
+function mergeMember(previous: ConversationMember | undefined, member: ConversationMember) {
+  if (!previous) return member;
+  const next = { ...previous, ...member, last_read_seq: Math.max(previous.last_read_seq, member.last_read_seq) };
+  if (member.is_pinned === false) next.pinned_at = null;
+  return next;
 }
 
 function updateMembers(list: ConversationMember[], changes: ConversationMember[]) {
@@ -85,9 +101,22 @@ function updateMembers(list: ConversationMember[], changes: ConversationMember[]
   for (const member of changes) {
     const i = result.findIndex((entry) => sameActor(entry, member));
     if (i < 0) result.push(member);
-    else result[i] = member;
+    else result[i] = mergeMember(result[i], member);
   }
   return result;
+}
+
+function mergeConversation(previous: Conversation | undefined, item: Conversation): Conversation {
+  if (!previous) return item;
+  const newer = previous.last_seq > item.last_seq;
+  return {
+    ...previous, ...item,
+    last_seq: Math.max(previous.last_seq, item.last_seq),
+    last_message_at: newer ? previous.last_message_at : item.last_message_at,
+    disbanded_at: item.disbanded_at ?? previous.disbanded_at,
+    members: item.members?.map((m) => mergeMember(previous.members?.find((old) => sameActor(old, m)), m))
+      ?? previous.members,
+  };
 }
 
 const pageSize = 40;
@@ -97,9 +126,12 @@ export const useChatStore = create<ChatState>((set, get) => {
   let listVersion = 0;
   let connectedOnce = false;
   let agentRefresh: number | undefined;
+  const hidden = new Map<string, { room: Conversation; through: number }>();
+  const changedDuringLoad = new Set<string>();
   const syncAfterHistory = new Set<string>();
   const typingTimers = new Map<string, number>();
   const sends = new Map<string, { id: string; timer: number }>();
+  const reactions = new Map<string, Promise<Message>>();
   const decisions = new Map<string, { approvalId: string; room: string | null; timer: number }>();
 
   function timeline(id: string) {
@@ -112,8 +144,42 @@ export const useChatStore = create<ChatState>((set, get) => {
     } }));
   }
 
-  function changeConversation(id: string, update: (item: Conversation) => Conversation) {
-    set((state) => ({ conversations: state.conversations.map((item) => item.id === id ? update(item) : item) }));
+  function changeConversation(id: string, update: (item: Conversation) => Conversation, reorder = false) {
+    const saved = hidden.get(id);
+    if (saved) {
+      saved.room = update(saved.room);
+      return;
+    }
+    const { conversations, userId, loading } = get();
+    const index = conversations.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    if (reorder && loading) changedDuringLoad.add(id);
+    const next = conversations.slice();
+    next[index] = update(conversations[index]!);
+    set({ conversations: reorder ? sortConversations(next, userId) : next });
+  }
+
+  function applyConversation(item: Conversation) {
+    changeConversation(item.id, (old) => mergeConversation(old, item), true);
+  }
+
+  function removeConversation(id: string) {
+    listVersion++;
+    set((state) => ({
+      conversations: state.conversations.filter((item) => item.id !== id),
+      activeId: state.activeId === id ? null : state.activeId,
+      loading: false,
+      replyTo: { ...state.replyTo, [id]: undefined },
+    }));
+  }
+
+  // Explicitly unhiding a room bypasses the new-message cutoff.
+  function restoreHidden(id: string, seq?: number) {
+    const saved = hidden.get(id);
+    if (!saved || (seq !== undefined && seq <= saved.through)) return;
+    hidden.delete(id);
+    if (get().loading) changedDuringLoad.add(id);
+    return saved.room;
   }
 
   function replaceRow(id: string, messageId: string, update: (message: ChatMessage) => ChatMessage) {
@@ -146,17 +212,27 @@ export const useChatStore = create<ChatState>((set, get) => {
     const current = timeline(id);
     const messages = mergeMessages(current.messages, batch, get().approvals);
     const latest = batch.reduce<Message | undefined>((last, row) => !last || row.seq > last.seq ? row : last, undefined);
+    const { userId, replyTo } = get();
     let conversations = get().conversations;
-    const known = conversations.find((c) => c.id === id);
-    if (latest && known && known.last_seq < latest.seq) {
-      conversations = conversations.map((c) => c.id === id
-        ? { ...c, last_seq: latest.seq, last_message_at: latest.created_at } : c).sort(byRecent);
+    const restored = latest && restoreHidden(id, latest.seq);
+    const known = restored ?? conversations.find((c) => c.id === id);
+    // An ack supplies seq first. The server echo can then correct the local draft time.
+    if (latest && known) {
+      const newer = latest.seq > known.last_seq ||
+        (latest.seq === known.last_seq && latest.created_at !== known.last_message_at);
+      if (newer || restored) {
+        const room = newer ? { ...known, last_seq: latest.seq, last_message_at: latest.created_at } : known;
+        const rooms = restored ? [...conversations, room] : conversations.map((c) => c.id === id ? room : c);
+        conversations = sortConversations(rooms, userId);
+      }
     }
+    const selected = replyTo[id];
+    const target = selected && messages.find((row) => row.id === selected.id);
     set((state) => ({
       conversations,
+      replyTo: target && target !== selected ? { ...replyTo, [id]: target } : replyTo,
       timelines: { ...state.timelines, [id]: { ...current, ...fields, messages } },
     }));
-    if (!known && get().userId && !get().loading) void get().loadConversations();
   }
 
   function mergeLive(message: Message) {
@@ -164,7 +240,18 @@ export const useChatStore = create<ChatState>((set, get) => {
     const current = timeline(id);
     const previous = latestSeq(current.messages);
     merge(id, [message]);
+    const { conversations, userId, loading } = get();
+    if (userId && !loading && !hidden.has(id) && !conversations.some((item) => item.id === id)) {
+      void get().loadConversations();
+    }
     if (current.initialized && message.seq > previous + 1) get().sync(id, previous);
+  }
+
+  async function applyMessageChange(id: string, request: Promise<MessageResponse>) {
+    const version = epoch;
+    const { message } = await request;
+    if (version === epoch) merge(id, [message]);
+    return message;
   }
 
   // A stream can finish or another member can decide a card without advancing
@@ -198,13 +285,16 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   function transmit(message: ChatMessage) {
-    const { conversation_id, client_msg_id, blocks, plain_text } = message;
+    const { conversation_id, client_msg_id, blocks, plain_text, reply_to_message_id } = message;
     if (!client_msg_id || sends.has(client_msg_id)) return;
     const timer = window.setTimeout(() => sendFailed(client_msg_id, "确认超时"), 12_000);
     sends.set(client_msg_id, { id: conversation_id, timer });
     const sent = socket.send({
       type: "message.send", req_id: client_msg_id,
-      payload: { conversation_id, client_msg_id, blocks, plain_text },
+      payload: {
+        conversation_id, client_msg_id, blocks, plain_text,
+        ...(reply_to_message_id && { reply_to_message_id }),
+      },
     });
     if (!sent) sendFailed(client_msg_id, "连接不可用");
   }
@@ -267,6 +357,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       epoch++;
       listVersion++;
       connectedOnce = false;
+      hidden.clear();
+      reactions.clear();
+      changedDuringLoad.clear();
       syncAfterHistory.clear();
       window.clearTimeout(agentRefresh);
       socket.disconnect();
@@ -295,25 +388,28 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
     async loadConversations() {
       const version = ++listVersion;
+      changedDuringLoad.clear();
       set({ loading: true, listError: "" });
       try {
         const result = await api.request("listConversations");
         if (version !== listVersion) return;
         const state = get();
-        const conversations = result.conversations.map((item) => {
-          const old = state.conversations.find((c) => c.id === item.id);
-          if (!old) return item;
-          const newer = old.last_seq > item.last_seq;
-          return {
-            ...item,
-            last_seq: Math.max(old.last_seq, item.last_seq),
-            last_message_at: newer ? old.last_message_at : item.last_message_at,
-            members: item.members?.map((m) => {
-              const local = old.members?.find((entry) => sameActor(entry, m));
-              return local ? { ...m, last_read_seq: Math.max(m.last_read_seq, local.last_read_seq) } : m;
-            }) ?? old.members,
-          };
-        }).sort(byRecent);
+        const local = new Map(state.conversations.map((room) => [room.id, room]));
+        // Keep live metadata and rooms restored by new messages during this request.
+        const rooms: Conversation[] = [];
+        for (const item of result.conversations) {
+          const saved = hidden.get(item.id);
+          if (saved && item.last_seq <= saved.through) continue;
+          hidden.delete(item.id);
+          const old = local.get(item.id) ?? saved?.room;
+          rooms.push(old && changedDuringLoad.has(item.id)
+            ? mergeConversation(item, old) : mergeConversation(old, item));
+          local.delete(item.id);
+        }
+        for (const room of local.values()) {
+          if (changedDuringLoad.has(room.id)) rooms.push(room);
+        }
+        const conversations = sortConversations(rooms, state.userId);
         const active = conversations.find((item) => item.id === state.activeId) ?? conversations[0];
         set({ conversations, activeId: active?.id ?? null });
         if (active && !timeline(active.id).initialized) void get().loadMessages(active.id);
@@ -336,10 +432,11 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
     enter(conversation) {
       listVersion++;
-      set(({ conversations }) => ({
-        conversations: [conversation, ...conversations.filter((c) => c.id !== conversation.id)],
-        loading: false, listError: "",
-      }));
+      const { conversations, userId } = get();
+      const old = conversations.find((item) => item.id === conversation.id) ?? hidden.get(conversation.id)?.room;
+      hidden.delete(conversation.id);
+      const rooms = [mergeConversation(old, conversation), ...conversations.filter((c) => c.id !== conversation.id)];
+      set({ conversations: sortConversations(rooms, userId), loading: false, listError: "" });
       get().select(conversation.id);
     },
     async loadMessages(id, earlier = false) {
@@ -387,15 +484,26 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
     send(id, text) {
       if (!text.trim() || !get().userId) return;
+      get().sendBlocks(id, [{ type: "markdown", id: "text", text }], text);
+      get().setDraft(id, "");
+    },
+    sendBlocks(id, blocks, plainText) {
+      const { userId, replyTo } = get();
+      if (!blocks.length || !userId) return;
+      const reply = replyTo[id];
       const clientId = crypto.randomUUID();
       const now = new Date().toISOString();
       const draft: ChatMessage = {
-        id: clientId, conversation_id: id, seq: 0, sender_kind: "human", sender_id: get().userId,
-        client_msg_id: clientId, reply_to_message_id: null, status: "final", delivery: "pending",
-        blocks: [{ type: "markdown", id: "text", text }], plain_text: text, created_at: now, updated_at: now,
+        id: clientId, conversation_id: id, seq: 0, sender_kind: "human", sender_id: userId,
+        client_msg_id: clientId, status: "final", delivery: "pending",
+        reply_to_message_id: reply?.id ?? null, ...(reply && { reply_preview: replyPreview(reply) }),
+        blocks, plain_text: plainText ?? blockText(blocks), created_at: now, updated_at: now,
       };
-      patch(id, { messages: [...timeline(id).messages, draft] });
-      get().setDraft(id, "");
+      const current = timeline(id);
+      set((state) => ({
+        timelines: { ...state.timelines, [id]: { ...current, messages: [...current.messages, draft] } },
+        replyTo: { ...replyTo, [id]: undefined },
+      }));
       transmit(draft);
     },
     retry(id, clientId) {
@@ -407,6 +515,36 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
     setDraft(id, text) {
       set((state) => ({ drafts: { ...state.drafts, [id]: text } }));
+    },
+    setReplyTo(id, message) {
+      if (message && message.conversation_id !== id) return;
+      set(({ replyTo }) => ({ replyTo: { ...replyTo, [id]: message ?? undefined } }));
+    },
+    editMessage(id, messageId, text) {
+      return applyMessageChange(id, api.request("editMessage", {
+        path: { id, messageId }, body: { blocks: [{ type: "markdown", id: "text", text }], plain_text: text },
+      }));
+    },
+    recallMessage(id, messageId) {
+      return applyMessageChange(id, api.request("recallMessage", { path: { id, messageId } }));
+    },
+    toggleReaction(id, messageId, emoji) {
+      // Each result replaces the full reaction list. Serialize taps per message.
+      const version = epoch;
+      const toggle = () => {
+        if (version !== epoch) throw new ApiError("登录状态已变更");
+        const message = timeline(id).messages.find((row) => row.id === messageId);
+        const active = !message?.reactions?.some((g) => g.emoji === emoji && g.user_ids.includes(get().userId));
+        return applyMessageChange(id, api.request("toggleReaction", {
+          path: { id, messageId }, body: { emoji, active },
+        }));
+      };
+      const previous = reactions.get(messageId);
+      const request = previous ? previous.then(toggle, toggle) : toggle();
+      reactions.set(messageId, request);
+      return request.finally(() => {
+        if (reactions.get(messageId) === request) reactions.delete(messageId);
+      });
     },
     setTyping(id, typing) {
       socket.send({ type: "typing.update", payload: { conversation_id: id, is_typing: typing } });
@@ -450,6 +588,59 @@ export const useChatStore = create<ChatState>((set, get) => {
         ...c, members: updateMembers(c.members ?? [], [member]),
       }));
     },
+    async updateConversation(id, body) {
+      const version = epoch;
+      const { conversation } = await api.request("updateConversation", { path: { id }, body });
+      if (version === epoch) applyConversation(conversation);
+      return conversation;
+    },
+    async updateMemberRole(id, userId, role) {
+      const version = epoch;
+      const { member } = await api.request("updateMemberRole", { path: { id, userId }, body: { role } });
+      if (version === epoch) changeConversation(id, (c) => ({
+        ...c, members: updateMembers(c.members ?? [], [member]),
+      }), true);
+    },
+    async transferOwner(id, newOwnerId) {
+      const version = epoch;
+      const { conversation } = await api.request("transferGroupOwner", {
+        path: { id }, body: { new_owner_id: newOwnerId },
+      });
+      if (version === epoch) applyConversation(conversation);
+      return conversation;
+    },
+    async leaveGroup(id) {
+      const version = epoch;
+      await api.request("leaveConversation", { path: { id } });
+      if (version !== epoch) return;
+      hidden.delete(id);
+      removeConversation(id);
+    },
+    async disbandGroup(id) {
+      const version = epoch;
+      await api.request("disbandGroup", { path: { id } });
+      if (version === epoch) changeConversation(id, (c) => ({
+        ...c, disbanded_at: c.disbanded_at ?? new Date().toISOString(),
+      }), true);
+    },
+    async updatePreferences(id, body) {
+      const version = epoch;
+      const { member } = await api.request("updateConversationPreferences", { path: { id }, body });
+      if (version !== epoch) return;
+      const update = (c: Conversation) => ({ ...c, members: updateMembers(c.members ?? [], [member]) });
+      const room = get().conversations.find((item) => item.id === id);
+      const restored = body.hide === false && restoreHidden(id);
+      if (body.hide && room) {
+        hidden.set(id, { room: update(room), through: room.last_seq });
+        removeConversation(id);
+      } else if (restored) {
+        set(({ conversations, userId }) => ({
+          conversations: sortConversations([...conversations, update(restored)], userId),
+        }));
+      } else {
+        changeConversation(id, update, true);
+      }
+    },
     receive(frame) {
       switch (frame.type) {
         case "auth.ok": {
@@ -463,6 +654,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           return;
         }
         case "pong": return;
+        case "conversation.updated": return applyConversation(frame.payload.conversation);
         case "error": {
           const req = frame.req_id;
           const reason = detailText(frame.payload);
@@ -516,11 +708,9 @@ export const useChatStore = create<ChatState>((set, get) => {
           }
           return;
         }
-        case "message.created": {
-          const { message } = frame.payload;
-          mergeLive(message);
-          return;
-        }
+        case "message.created":
+        case "message.updated":
+          return mergeLive(frame.payload.message);
         case "message.stream.start": {
           const { message_id, conversation_id, seq, sender_kind, sender_id } = frame.payload;
           if (timeline(conversation_id).messages.some((m) => m.id === message_id)) return;

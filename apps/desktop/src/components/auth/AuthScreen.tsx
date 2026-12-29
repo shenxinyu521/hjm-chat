@@ -18,7 +18,7 @@ function AuthForm({ register, switchMode }: { register: boolean; switchMode(): v
     const password = String(form.get("password") ?? "");
     void action.run(() => register
       ? create({
-          username: field("username"), email: field("email"), password,
+          email: field("email"), password,
           display_name: field("display_name"), invite_code: field("invite_code") || undefined,
         })
       : login({ identifier: field("identifier"), password }));
@@ -29,23 +29,19 @@ function AuthForm({ register, switchMode }: { register: boolean; switchMode(): v
       <div className="auth-head">
         <BrandMark />
         <h1>{register ? "创建账号" : "登录 HJM·CHAT"}</h1>
-        <p className="auth-sub">{register ? "极简克制的即时通讯与 Agent 协作空间" : "输入账号以继续"}</p>
+        <p className="auth-sub">{register ? "注册即可领取你的永久专属 HJM 号" : "输入 HJM 号或邮箱以继续"}</p>
       </div>
       <fieldset disabled={action.busy} className="form-stack">
         {register ? <>
-          <div className="form-row">
-            <label>用户名
-              <input name="username" autoComplete="username" placeholder="用于登录" required
-                pattern="[a-zA-Z0-9_]{3,32}" title="3–32 位字母、数字或下划线" maxLength={32} />
-            </label>
-            <label>显示名称<input name="display_name" autoComplete="nickname" placeholder="聊天昵称" required /></label>
-          </div>
+          <label>昵称
+            <input name="display_name" autoComplete="nickname" placeholder="聊天显示的昵称" maxLength={64} required />
+          </label>
           <label>邮箱
             <input name="email" autoComplete="email" type="email" placeholder="name@example.com" required />
           </label>
         </> : (
-          <label>用户名或邮箱
-            <input name="identifier" autoComplete="username" placeholder="用户名或邮箱地址" required />
+          <label>HJM 号或邮箱
+            <input name="identifier" autoComplete="username" placeholder="例如 100001 或 name@example.com" required />
           </label>
         )}
         <div className="field">
@@ -69,7 +65,7 @@ function AuthForm({ register, switchMode }: { register: boolean; switchMode(): v
         <ErrorLine>{action.error || error}</ErrorLine>
         <button className="button primary submit-login" type="submit">
           {action.busy ? <Spinner label={register ? "正在创建…" : "正在登录…"} />
-            : (register ? "注册并登录" : "继续")}
+            : (register ? "注册并领取 HJM 号" : "继续")}
         </button>
         <div className="auth-switch">
           {register ? "已有账号？" : "还没有账号？"}

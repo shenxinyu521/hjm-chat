@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,6 +14,15 @@ import (
 )
 
 type AdminActor = store.AdminActor
+
+var chatNoPattern = regexp.MustCompile(`^[1-9][0-9]{4,11}$`)
+
+func (s *Services) AssignUserChatNo(ctx context.Context, actor AdminActor, id uuid.UUID, no string) (protocol.User, error) {
+	if !chatNoPattern.MatchString(no) {
+		return protocol.User{}, ErrInvalid
+	}
+	return s.store.AssignUserChatNo(ctx, actor, id, no)
+}
 
 func (s *Services) Overview(ctx context.Context, actor AdminActor, connections int64) (protocol.AdminOverviewResponse, error) {
 	out, err := s.store.Overview(ctx, actor)

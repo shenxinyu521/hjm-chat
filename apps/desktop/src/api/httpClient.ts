@@ -1,15 +1,33 @@
-import { APIErrorSchema, restOperations, type AuthResponse, type ErrorDetail } from "@hjm/protocol";
+import {
+  APIErrorSchema, restOperations, type Attachment, type AttachmentKind, type AuthResponse, type ErrorDetail,
+} from "@hjm/protocol";
 import { isTauri } from "../lib/platform";
 
 type Operations = typeof restOperations;
-type Operation = keyof Operations;
+type Operation = {
+  [K in keyof Operations]: Operations[K] extends { response: unknown; contentType?: never } ? K : never
+}[keyof Operations];
 type Parsed<S> = S extends { parse: (value: unknown) => infer T } ? T : never;
 type Input<K extends Operation> = {
   [P in keyof Operations[K] as P extends "body" | "path" | "query" ? P : never]: Parsed<Operations[K][P]>
 } & { signal?: AbortSignal };
-type Output<K extends Operation> = Parsed<Operations[K]["response"]>;
+type ResponseOperation = Operation | "uploadAttachment";
+type Output<K extends ResponseOperation> = Parsed<Operations[K]["response"]>;
 
-const publicOperations = new Set<Operation>(["healthz", "login", "register", "logout", "refresh"]);
+const publicOperations = new Set<ResponseOperation>(["healthz", "login", "register", "logout", "refresh"]);
+const nativeOrigin = "http://127.0.0.1:8080";
+
+function apiUrl(path: string) {
+  return isTauri() ? nativeOrigin + path : path;
+}
+
+export function resolveMediaUrl(url: string): string {
+  // Keep the original path and query intact for signed attachment URLs.
+  if (!url || url !== url.trim() || /[\\\t\r\n]/.test(url) || url.startsWith("//")) return "";
+  if (url.startsWith("/")) return apiUrl(url);
+  if (/^[^/?#]*:/.test(url) && !/^https?:\/\//i.test(url)) return "";
+  return url;
+}
 
 export class ApiError extends Error {
   constructor(message: string, readonly status = 0, readonly detail?: ErrorDetail) {
@@ -32,6 +50,12 @@ const descriptions = new Map([
   ["conflict", "内容已存在或已更改，请检查后重试"],
   ["internal_error", "服务暂时无法完成操作，请稍后重试"],
   ["not_a_member", "你已不在此会话中"],
+  ["file_too_large", "文件大小超出限制"],
+  ["unsupported_media_type", "不支持的文件格式"],
+  ["invalid_media", "图片文件损坏或格式无效"],
+  ["recall_window_expired", "已超过 2 分钟撤回时限"],
+  ["conversation_disbanded", "该群聊已解散"],
+  ["blocked", "对方已被拉黑或无法接收消息"],
   ["handle_taken", "该 Agent 标识已被使用"],
   ["agent_not_found", "未找到该 Agent"],
   ["agent_owner_required", "仅 Agent 的所有者可以执行此操作"],
@@ -82,7 +106,7 @@ function prepare(name: Operation, input: { path?: unknown; query?: unknown; body
     if (!payload.success) throw new ApiError("请检查输入内容和格式");
     body = JSON.stringify(payload.data);
   }
-  return { url: (isTauri() ? "http://127.0.0.1:8080" : "") + url, body };
+  return { url, body };
 }
 
 export class HttpClient {
@@ -120,20 +144,42 @@ export class HttpClient {
     ...args: Record<never, never> extends Input<K> ? [input?: Input<K>] : [input: Input<K>]
   ): Promise<Output<K>> {
     const input: { path?: unknown; query?: unknown; body?: unknown; signal?: AbortSignal } = args[0] ?? {};
-    const op = restOperations[name];
     const { url, body } = prepare(name, input);
+    return this.execute(name, url, body, input.signal);
+  }
+
+  async uploadAttachment(input: {
+    file: File | Blob;
+    filename?: string;
+    kind: AttachmentKind;
+    conversationId?: string;
+    signal?: AbortSignal;
+  }): Promise<Attachment> {
+    const form = new FormData();
+    if (input.filename !== undefined) form.append("file", input.file, input.filename);
+    else form.append("file", input.file);
+    form.append("kind", input.kind);
+    if (input.conversationId !== undefined) form.append("conversation_id", input.conversationId);
+    const result = await this.execute("uploadAttachment", restOperations.uploadAttachment.url, form, input.signal);
+    return result.attachment;
+  }
+
+  private async execute<K extends ResponseOperation>(
+    name: K, path: string, body?: string | FormData, signal?: AbortSignal,
+  ): Promise<Output<K>> {
+    const op = restOperations[name];
+    const url = apiUrl(path);
     const authenticated = !publicOperations.has(name);
     const session = authenticated ? this.sessions.read() : null;
     if (authenticated && !session) throw new ApiError("请先登录", 401);
 
     const run = async (token?: string, retry = true): Promise<Output<K>> => {
       const headers = new Headers({ Accept: "application/json" });
-      if (body) headers.set("Content-Type", "application/json");
+      if (typeof body === "string") headers.set("Content-Type", "application/json");
       if (token) headers.set("Authorization", "Bearer " + token);
       const timeout = new AbortController();
       const abort = () => timeout.abort();
-      const timer = window.setTimeout(abort, 15_000);
-      const signal = input.signal;
+      const timer = window.setTimeout(abort, name === "uploadAttachment" ? 60_000 : 15_000);
       signal?.addEventListener("abort", abort);
       let response: Response;
       let data: unknown;
@@ -153,15 +199,17 @@ export class HttpClient {
       }
 
       if (session && this.sessions.read()?.user.id !== session.user.id) throw new ApiError("登录状态已变更");
-      if (response.status === 401 && token && retry) {
-        const renewed = await this.renew(token);
-        return run(renewed.access_token, false);
-      }
       if (response.status !== op.status) {
         const failure = APIErrorSchema.safeParse(data);
         const detail = failure.success ? failure.data.error : undefined;
-        if (response.status === 401 && token && this.sessions.read()?.access_token === token) {
-          this.sessions.rotate(null);
+        // The password endpoint also uses 401 for an incorrect current password.
+        const wrongPassword = name === "changePassword" && detail?.code === "invalid_credentials";
+        if (response.status === 401 && token && !wrongPassword) {
+          if (retry) {
+            const renewed = await this.renew(token);
+            return run(renewed.access_token, false);
+          }
+          if (this.sessions.read()?.access_token === token) this.sessions.rotate(null);
         }
         throw new ApiError(detail?.message ?? "服务不可用 · HTTP " + response.status, response.status, detail);
       }

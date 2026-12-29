@@ -44,12 +44,14 @@ type userConnections struct {
 }
 
 func NewClient(services *service.Services, allowedOrigins []string) *Client {
-	return &Client{
+	client := &Client{
 		services: services,
 		origins:  slices.Clone(allowedOrigins),
 		users:    make(map[uuid.UUID]*userConnections),
 		done:     make(chan struct{}),
 	}
+	services.BindClientGateway(client)
+	return client
 }
 
 func (h *Client) OnlineConnectionCount() int64 {
@@ -350,5 +352,16 @@ func (h *Client) DisconnectUser(id uuid.UUID) {
 	for _, p := range h.connections([]uuid.UUID{id}) {
 		p.unsubscribeAll()
 		p.disconnect(unauthorized)
+	}
+}
+
+// DisconnectSessions covers all sockets sharing a device without affecting
+// another device of the same user or dropping its presence.
+func (h *Client) DisconnectSessions(userID uuid.UUID, ids ...uuid.UUID) {
+	for _, p := range h.connections([]uuid.UUID{userID}) {
+		if slices.Contains(ids, p.session.SessionID) {
+			p.unsubscribeAll()
+			p.disconnect(unauthorized)
+		}
 	}
 }

@@ -15,6 +15,7 @@
     "AgentContextPolicy": { "type": "string", "enum": [ "mention_only", "full_channel" ] },
     "ConversationKind": { "type": "string", "enum": [ "dm", "group", "agent_dm" ] },
     "MessageStatus": { "type": "string", "enum": [ "streaming", "final", "failed", "recalled" ] },
+    "AttachmentKind": { "type": "string", "enum": [ "image", "file", "avatar" ] },
     "StreamStatus": { "type": "string", "enum": [ "final", "failed" ] },
     "ApprovalDecision": { "type": "string", "enum": [ "approved", "rejected" ] },
     "ErrorDetail": {
@@ -45,12 +46,15 @@
     "PublicUser": {
       "type": "object",
       "additionalProperties": false,
-      "required": [ "id", "username", "display_name", "avatar_url" ],
+      "required": [ "id", "chat_no", "username", "display_name", "avatar_url" ],
       "properties": {
         "id": { "type": "string", "format": "uuid" },
+        "chat_no": { "type": "string", "pattern": "^[1-9][0-9]{4,11}$" },
         "username": { "type": "string", "pattern": "^[a-zA-Z0-9_]{3,32}$" },
         "display_name": { "type": "string", "minLength": 1 },
-        "avatar_url": { "type": "string" }
+        "avatar_url": { "type": "string" },
+        "bio": { "type": "string" },
+        "remark": { "type": "string" }
       }
     },
     "User": {
@@ -58,6 +62,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "chat_no",
         "username",
         "display_name",
         "avatar_url",
@@ -69,9 +74,11 @@
       ],
       "properties": {
         "id": { "type": "string", "format": "uuid" },
+        "chat_no": { "type": "string", "pattern": "^[1-9][0-9]{4,11}$" },
         "username": { "type": "string", "pattern": "^[a-zA-Z0-9_]{3,32}$" },
         "display_name": { "type": "string", "minLength": 1 },
         "avatar_url": { "type": "string" },
+        "bio": { "type": "string" },
         "email": { "type": "string", "format": "email" },
         "role": { "$ref": "#/$defs/Role" },
         "status": { "$ref": "#/$defs/UserStatus" },
@@ -90,6 +97,18 @@
         "expires_at": { "type": "string", "format": "date-time" },
         "revoked_at": { "type": [ "string", "null" ], "format": "date-time" },
         "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SessionInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "device_name", "expires_at", "created_at", "is_current" ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "device_name": { "type": "string" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "is_current": { "type": "boolean" }
       }
     },
     "InviteCode": {
@@ -219,7 +238,10 @@
         "role": { "$ref": "#/$defs/Role" },
         "agent_context_policy": { "$ref": "#/$defs/AgentContextPolicy" },
         "last_read_seq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-        "joined_at": { "type": "string", "format": "date-time" }
+        "joined_at": { "type": "string", "format": "date-time" },
+        "is_pinned": { "type": "boolean" },
+        "pinned_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "is_muted": { "type": "boolean" }
       }
     },
     "Conversation": {
@@ -243,8 +265,11 @@
       "properties": {
         "id": { "type": "string", "format": "uuid" },
         "kind": { "$ref": "#/$defs/ConversationKind" },
+        "group_no": { "type": [ "string", "null" ], "pattern": "^[1-9][0-9]{5,11}$" },
         "title": { "type": "string" },
         "avatar_url": { "type": "string" },
+        "announcement": { "type": "string" },
+        "disbanded_at": { "type": [ "string", "null" ], "format": "date-time" },
         "direct_key": { "type": [ "string", "null" ] },
         "created_by": { "type": "string", "format": "uuid" },
         "last_seq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
@@ -252,6 +277,29 @@
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" },
         "members": { "type": "array", "items": { "$ref": "#/$defs/ConversationMember" } }
+      }
+    },
+    "ReactionGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "emoji", "count", "user_ids" ],
+      "properties": {
+        "emoji": { "type": "string", "minLength": 1 },
+        "count": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "user_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+      }
+    },
+    "ReplyPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "seq", "sender_kind", "sender_id", "plain_text", "status" ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "sender_kind": { "$ref": "#/$defs/SenderKind" },
+        "sender_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "plain_text": { "type": "string" },
+        "status": { "$ref": "#/$defs/MessageStatus" }
       }
     },
     "Message": {
@@ -284,8 +332,33 @@
         "status": { "$ref": "#/$defs/MessageStatus" },
         "blocks": { "$ref": "./blocks.schema.json" },
         "plain_text": { "type": "string" },
+        "edited_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "recalled_at": { "type": [ "string", "null" ], "format": "date-time" },
+        "reactions": { "type": "array", "items": { "$ref": "#/$defs/ReactionGroup" } },
+        "reply_preview": { "anyOf": [ { "$ref": "#/$defs/ReplyPreview" }, { "type": "null" } ] },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "uploader_id", "conversation_id", "kind", "filename", "mime_type",
+        "size_bytes", "width", "height", "url", "created_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "uploader_id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "kind": { "$ref": "#/$defs/AttachmentKind" },
+        "filename": { "type": "string", "minLength": 1 },
+        "mime_type": { "type": "string", "minLength": 1 },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "width": { "type": [ "integer", "null" ], "minimum": 1, "maximum": 2147483647 },
+        "height": { "type": [ "integer", "null" ], "minimum": 1, "maximum": 2147483647 },
+        "url": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" }
       }
     },
     "Approval": {

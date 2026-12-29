@@ -69,12 +69,39 @@ export const EmbedCardBlockSchema = z.strictObject({
 });
 export type EmbedCardBlock = z.infer<typeof EmbedCardBlockSchema>;
 
+export const ImageBlockSchema = z.strictObject({
+  type: z.literal("image"),
+  id: z.string().min(1),
+  attachment_id: z.guid(),
+  url: z.string().min(1),
+  filename: z.string().min(1),
+  mime_type: z.string().min(1),
+  size_bytes: z.int().min(1).max(9007199254740991),
+  width: z.int().min(1).max(2147483647).optional(),
+  height: z.int().min(1).max(2147483647).optional(),
+  alt: z.string().optional(),
+});
+export type ImageBlock = z.infer<typeof ImageBlockSchema>;
+
+export const FileBlockSchema = z.strictObject({
+  type: z.literal("file"),
+  id: z.string().min(1),
+  attachment_id: z.guid(),
+  url: z.string().min(1),
+  filename: z.string().min(1),
+  mime_type: z.string().min(1),
+  size_bytes: z.int().min(1).max(9007199254740991),
+});
+export type FileBlock = z.infer<typeof FileBlockSchema>;
+
 export const RichBlockSchema = z.discriminatedUnion("type", [
   MarkdownBlockSchema,
   ThinkingBlockSchema,
   ToolCallBlockSchema,
   ActionCardBlockSchema,
   EmbedCardBlockSchema,
+  ImageBlockSchema,
+  FileBlockSchema,
 ]);
 export type RichBlock = z.infer<typeof RichBlockSchema>;
 
@@ -114,6 +141,9 @@ export type ConversationKind = z.infer<typeof ConversationKindSchema>;
 export const MessageStatusSchema = z.enum(["streaming","final","failed","recalled"]);
 export type MessageStatus = z.infer<typeof MessageStatusSchema>;
 
+export const AttachmentKindSchema = z.enum(["image","file","avatar"]);
+export type AttachmentKind = z.infer<typeof AttachmentKindSchema>;
+
 export const StreamStatusSchema = z.enum(["final","failed"]);
 export type StreamStatus = z.infer<typeof StreamStatusSchema>;
 
@@ -140,17 +170,22 @@ export type Actor = z.infer<typeof ActorSchema>;
 
 export const PublicUserSchema = z.strictObject({
   id: z.guid(),
+  chat_no: z.string().regex(new RegExp("^[1-9][0-9]{4,11}$")),
   username: z.string().regex(new RegExp("^[a-zA-Z0-9_]{3,32}$")),
   display_name: z.string().min(1),
   avatar_url: z.string(),
+  bio: z.string().optional(),
+  remark: z.string().optional(),
 });
 export type PublicUser = z.infer<typeof PublicUserSchema>;
 
 export const UserSchema = z.strictObject({
   id: z.guid(),
+  chat_no: z.string().regex(new RegExp("^[1-9][0-9]{4,11}$")),
   username: z.string().regex(new RegExp("^[a-zA-Z0-9_]{3,32}$")),
   display_name: z.string().min(1),
   avatar_url: z.string(),
+  bio: z.string().optional(),
   email: z.email(),
   role: RoleSchema,
   status: UserStatusSchema,
@@ -168,6 +203,15 @@ export const RefreshSessionSchema = z.strictObject({
   created_at: timestamp,
 });
 export type RefreshSession = z.infer<typeof RefreshSessionSchema>;
+
+export const SessionInfoSchema = z.strictObject({
+  id: z.guid(),
+  device_name: z.string(),
+  expires_at: timestamp,
+  created_at: timestamp,
+  is_current: z.boolean(),
+});
+export type SessionInfo = z.infer<typeof SessionInfoSchema>;
 
 export const InviteCodeSchema = z.strictObject({
   code: z.string().min(1),
@@ -252,14 +296,20 @@ export const ConversationMemberSchema = z.strictObject({
   agent_context_policy: AgentContextPolicySchema,
   last_read_seq: z.int().min(0).max(9007199254740991),
   joined_at: timestamp,
+  is_pinned: z.boolean().optional(),
+  pinned_at: timestamp.nullable().optional(),
+  is_muted: z.boolean().optional(),
 });
 export type ConversationMember = z.infer<typeof ConversationMemberSchema>;
 
 export const ConversationSchema = z.strictObject({
   id: z.guid(),
   kind: ConversationKindSchema,
+  group_no: z.string().regex(new RegExp("^[1-9][0-9]{5,11}$")).nullable().optional(),
   title: z.string(),
   avatar_url: z.string(),
+  announcement: z.string().optional(),
+  disbanded_at: timestamp.nullable().optional(),
   direct_key: z.string().nullable(),
   created_by: z.guid(),
   last_seq: z.int().min(0).max(9007199254740991),
@@ -274,6 +324,23 @@ export const ConversationSchema = z.strictObject({
 ));
 export type Conversation = z.infer<typeof ConversationSchema>;
 
+export const ReactionGroupSchema = z.strictObject({
+  emoji: z.string().min(1),
+  count: z.int().min(1).max(9007199254740991),
+  user_ids: z.array(z.guid()),
+});
+export type ReactionGroup = z.infer<typeof ReactionGroupSchema>;
+
+export const ReplyPreviewSchema = z.strictObject({
+  id: z.guid(),
+  seq: z.int().min(1).max(9007199254740991),
+  sender_kind: SenderKindSchema,
+  sender_id: z.guid().nullable(),
+  plain_text: z.string(),
+  status: MessageStatusSchema,
+});
+export type ReplyPreview = z.infer<typeof ReplyPreviewSchema>;
+
 export const MessageSchema = z.strictObject({
   id: z.guid(),
   conversation_id: z.guid(),
@@ -285,6 +352,10 @@ export const MessageSchema = z.strictObject({
   status: MessageStatusSchema,
   blocks: MessageBlocksSchema,
   plain_text: z.string(),
+  edited_at: timestamp.nullable().optional(),
+  recalled_at: timestamp.nullable().optional(),
+  reactions: z.array(ReactionGroupSchema).optional(),
+  reply_preview: ReplyPreviewSchema.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp,
 }).refine(whenFields(
@@ -292,6 +363,21 @@ export const MessageSchema = z.strictObject({
   z.object({ sender_id: z.string() }),
 ));
 export type Message = z.infer<typeof MessageSchema>;
+
+export const AttachmentSchema = z.strictObject({
+  id: z.guid(),
+  uploader_id: z.guid(),
+  conversation_id: z.guid().nullable(),
+  kind: AttachmentKindSchema,
+  filename: z.string().min(1),
+  mime_type: z.string().min(1),
+  size_bytes: z.int().min(1).max(9007199254740991),
+  width: z.int().min(1).max(2147483647).nullable(),
+  height: z.int().min(1).max(2147483647).nullable(),
+  url: z.string().min(1),
+  created_at: timestamp,
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
 
 export const ApprovalSchema = z.strictObject({
   id: z.guid(),
@@ -387,6 +473,11 @@ export const MessageCreatedPayloadSchema = z.strictObject({
 });
 export type MessageCreatedPayload = z.infer<typeof MessageCreatedPayloadSchema>;
 
+export const MessageUpdatedPayloadSchema = z.strictObject({
+  message: MessageSchema,
+});
+export type MessageUpdatedPayload = z.infer<typeof MessageUpdatedPayloadSchema>;
+
 export const MessageStreamStartPayloadSchema = z.strictObject({
   message_id: z.guid(),
   conversation_id: z.guid(),
@@ -442,6 +533,11 @@ export const ConversationSyncResultPayloadSchema = z.strictObject({
   has_more: z.boolean(),
 });
 export type ConversationSyncResultPayload = z.infer<typeof ConversationSyncResultPayloadSchema>;
+
+export const ConversationUpdatedPayloadSchema = z.strictObject({
+  conversation: ConversationSchema,
+});
+export type ConversationUpdatedPayload = z.infer<typeof ConversationUpdatedPayloadSchema>;
 
 export const ConversationReadPayloadSchema = z.strictObject({
   conversation_id: z.guid(),
@@ -591,7 +687,7 @@ export const AckResponseSchema = z.strictObject({
 export type AckResponse = z.infer<typeof AckResponseSchema>;
 
 export const RegisterRequestSchema = z.strictObject({
-  username: z.string().regex(new RegExp("^[a-zA-Z0-9_]{3,32}$")),
+  username: z.string().regex(new RegExp("^[a-zA-Z0-9_]{3,32}$")).optional(),
   email: z.email(),
   password: z.string().min(1),
   display_name: z.string().min(1),
@@ -625,6 +721,24 @@ export const AuthResponseSchema = z.strictObject({
 });
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
 
+export const ChangePasswordRequestSchema = z.strictObject({
+  current_password: z.string().min(1),
+  new_password: z.string().min(1),
+});
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
+
+export const ListSessionsResponseSchema = z.strictObject({
+  sessions: z.array(SessionInfoSchema),
+});
+export type ListSessionsResponse = z.infer<typeof ListSessionsResponseSchema>;
+
+export const UpdateProfileRequestSchema = z.strictObject({
+  display_name: z.string().min(1).optional(),
+  bio: z.string().optional(),
+  avatar_url: z.string().optional(),
+}).refine((obj) => Object.values(obj).filter((v) => v !== undefined).length >= 1);
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
 export const MeResponseSchema = z.strictObject({
   user: UserSchema,
 });
@@ -639,6 +753,11 @@ export const ListFriendsResponseSchema = z.strictObject({
   friends: z.array(PublicUserSchema),
 });
 export type ListFriendsResponse = z.infer<typeof ListFriendsResponseSchema>;
+
+export const UpdateFriendRemarkRequestSchema = z.strictObject({
+  remark: z.string(),
+});
+export type UpdateFriendRemarkRequest = z.infer<typeof UpdateFriendRemarkRequestSchema>;
 
 export const ListFriendRequestsResponseSchema = z.strictObject({
   requests: z.array(FriendRequestSchema),
@@ -676,6 +795,30 @@ export const CreateGroupRequestSchema = z.strictObject({
   avatar_url: z.string().optional(),
 });
 export type CreateGroupRequest = z.infer<typeof CreateGroupRequestSchema>;
+
+export const UpdateConversationRequestSchema = z.strictObject({
+  title: z.string().min(1).optional(),
+  announcement: z.string().optional(),
+  avatar_url: z.string().optional(),
+}).refine((obj) => Object.values(obj).filter((v) => v !== undefined).length >= 1);
+export type UpdateConversationRequest = z.infer<typeof UpdateConversationRequestSchema>;
+
+export const UpdateMemberRoleRequestSchema = z.strictObject({
+  role: z.enum(["admin","member"]),
+});
+export type UpdateMemberRoleRequest = z.infer<typeof UpdateMemberRoleRequestSchema>;
+
+export const TransferOwnerRequestSchema = z.strictObject({
+  new_owner_id: z.guid(),
+});
+export type TransferOwnerRequest = z.infer<typeof TransferOwnerRequestSchema>;
+
+export const UpdateConversationPreferencesRequestSchema = z.strictObject({
+  is_pinned: z.boolean().optional(),
+  is_muted: z.boolean().optional(),
+  hide: z.boolean().optional(),
+}).refine((obj) => Object.values(obj).filter((v) => v !== undefined).length >= 1);
+export type UpdateConversationPreferencesRequest = z.infer<typeof UpdateConversationPreferencesRequestSchema>;
 
 export const ConversationResponseSchema = z.strictObject({
   conversation: ConversationSchema,
@@ -716,10 +859,27 @@ export const SendMessageRequestSchema = z.strictObject({
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 
+export const EditMessageRequestSchema = z.strictObject({
+  blocks: z.array(RichBlockSchema).min(1),
+  plain_text: z.string().optional(),
+});
+export type EditMessageRequest = z.infer<typeof EditMessageRequestSchema>;
+
+export const ToggleReactionRequestSchema = z.strictObject({
+  emoji: z.string().min(1),
+  active: z.boolean(),
+});
+export type ToggleReactionRequest = z.infer<typeof ToggleReactionRequestSchema>;
+
 export const MessageResponseSchema = z.strictObject({
   message: MessageSchema,
 });
 export type MessageResponse = z.infer<typeof MessageResponseSchema>;
+
+export const AttachmentResponseSchema = z.strictObject({
+  attachment: AttachmentSchema,
+});
+export type AttachmentResponse = z.infer<typeof AttachmentResponseSchema>;
 
 export const ListAgentsResponseSchema = z.strictObject({
   agents: z.array(AgentSchema),
@@ -785,6 +945,11 @@ export const UpdateUserStatusRequestSchema = z.strictObject({
 });
 export type UpdateUserStatusRequest = z.infer<typeof UpdateUserStatusRequestSchema>;
 
+export const AssignUserChatNoRequestSchema = z.strictObject({
+  chat_no: z.string().regex(new RegExp("^[1-9][0-9]{4,11}$")),
+});
+export type AssignUserChatNoRequest = z.infer<typeof AssignUserChatNoRequestSchema>;
+
 export const UserResponseSchema = z.strictObject({
   user: UserSchema,
 });
@@ -829,6 +994,11 @@ export const SettingsResponseSchema = z.strictObject({
 });
 export type SettingsResponse = z.infer<typeof SettingsResponseSchema>;
 
+export const RevokeSessionParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type RevokeSessionParams = z.infer<typeof RevokeSessionParamsSchema>;
+
 export const SearchUsersQuerySchema = z.strictObject({
   q: z.string().min(1),
 });
@@ -844,10 +1014,61 @@ export const RejectFriendRequestParamsSchema = z.strictObject({
 });
 export type RejectFriendRequestParams = z.infer<typeof RejectFriendRequestParamsSchema>;
 
+export const UpdateFriendRemarkParamsSchema = z.strictObject({
+  userId: z.guid(),
+});
+export type UpdateFriendRemarkParams = z.infer<typeof UpdateFriendRemarkParamsSchema>;
+
+export const RemoveFriendParamsSchema = z.strictObject({
+  userId: z.guid(),
+});
+export type RemoveFriendParams = z.infer<typeof RemoveFriendParamsSchema>;
+
+export const BlockUserParamsSchema = z.strictObject({
+  userId: z.guid(),
+});
+export type BlockUserParams = z.infer<typeof BlockUserParamsSchema>;
+
+export const UnblockUserParamsSchema = z.strictObject({
+  userId: z.guid(),
+});
+export type UnblockUserParams = z.infer<typeof UnblockUserParamsSchema>;
+
+export const UpdateConversationParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type UpdateConversationParams = z.infer<typeof UpdateConversationParamsSchema>;
+
+export const DisbandGroupParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type DisbandGroupParams = z.infer<typeof DisbandGroupParamsSchema>;
+
+export const TransferGroupOwnerParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type TransferGroupOwnerParams = z.infer<typeof TransferGroupOwnerParamsSchema>;
+
+export const LeaveConversationParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type LeaveConversationParams = z.infer<typeof LeaveConversationParamsSchema>;
+
+export const UpdateConversationPreferencesParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type UpdateConversationPreferencesParams = z.infer<typeof UpdateConversationPreferencesParamsSchema>;
+
 export const AddMembersParamsSchema = z.strictObject({
   id: z.guid(),
 });
 export type AddMembersParams = z.infer<typeof AddMembersParamsSchema>;
+
+export const UpdateMemberRoleParamsSchema = z.strictObject({
+  id: z.guid(),
+  userId: z.guid(),
+});
+export type UpdateMemberRoleParams = z.infer<typeof UpdateMemberRoleParamsSchema>;
 
 export const RemoveMemberParamsSchema = z.strictObject({
   id: z.guid(),
@@ -878,6 +1099,36 @@ export const SendMessageParamsSchema = z.strictObject({
   id: z.guid(),
 });
 export type SendMessageParams = z.infer<typeof SendMessageParamsSchema>;
+
+export const EditMessageParamsSchema = z.strictObject({
+  id: z.guid(),
+  messageId: z.guid(),
+});
+export type EditMessageParams = z.infer<typeof EditMessageParamsSchema>;
+
+export const RecallMessageParamsSchema = z.strictObject({
+  id: z.guid(),
+  messageId: z.guid(),
+});
+export type RecallMessageParams = z.infer<typeof RecallMessageParamsSchema>;
+
+export const ToggleReactionParamsSchema = z.strictObject({
+  id: z.guid(),
+  messageId: z.guid(),
+});
+export type ToggleReactionParams = z.infer<typeof ToggleReactionParamsSchema>;
+
+export const DownloadAttachmentParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type DownloadAttachmentParams = z.infer<typeof DownloadAttachmentParamsSchema>;
+
+export const DownloadAttachmentQuerySchema = z.strictObject({
+  exp: z.int().min(0).max(9007199254740991).optional(),
+  sig: z.string().optional(),
+  download: z.boolean().optional(),
+});
+export type DownloadAttachmentQuery = z.infer<typeof DownloadAttachmentQuerySchema>;
 
 export const UpdateAgentParamsSchema = z.strictObject({
   id: z.guid(),
@@ -911,6 +1162,11 @@ export const UpdateUserStatusParamsSchema = z.strictObject({
   id: z.guid(),
 });
 export type UpdateUserStatusParams = z.infer<typeof UpdateUserStatusParamsSchema>;
+
+export const AssignUserChatNoParamsSchema = z.strictObject({
+  id: z.guid(),
+});
+export type AssignUserChatNoParams = z.infer<typeof AssignUserChatNoParamsSchema>;
 
 export const AdminListInvitesQuerySchema = z.strictObject({
   limit: z.int().min(1).max(100).optional(),
@@ -967,6 +1223,25 @@ export const restOperations = {
     method: "GET", url: "/api/v1/auth/me", status: 200,
     response: MeResponseSchema,
   },
+  changePassword: {
+    method: "POST", url: "/api/v1/auth/password", status: 200,
+    body: ChangePasswordRequestSchema,
+    response: AckResponseSchema,
+  },
+  listSessions: {
+    method: "GET", url: "/api/v1/auth/sessions", status: 200,
+    response: ListSessionsResponseSchema,
+  },
+  revokeSession: {
+    method: "DELETE", url: "/api/v1/auth/sessions/{id}", status: 200,
+    path: RevokeSessionParamsSchema,
+    response: AckResponseSchema,
+  },
+  updateProfile: {
+    method: "PATCH", url: "/api/v1/users/me", status: 200,
+    body: UpdateProfileRequestSchema,
+    response: MeResponseSchema,
+  },
   searchUsers: {
     method: "GET", url: "/api/v1/users/search", status: 200,
     query: SearchUsersQuerySchema,
@@ -995,6 +1270,31 @@ export const restOperations = {
     path: RejectFriendRequestParamsSchema,
     response: FriendshipResponseSchema,
   },
+  listBlockedUsers: {
+    method: "GET", url: "/api/v1/friends/blocked", status: 200,
+    response: ListFriendsResponseSchema,
+  },
+  updateFriendRemark: {
+    method: "PATCH", url: "/api/v1/friends/{userId}/remark", status: 200,
+    path: UpdateFriendRemarkParamsSchema,
+    body: UpdateFriendRemarkRequestSchema,
+    response: AckResponseSchema,
+  },
+  removeFriend: {
+    method: "DELETE", url: "/api/v1/friends/{userId}", status: 200,
+    path: RemoveFriendParamsSchema,
+    response: AckResponseSchema,
+  },
+  blockUser: {
+    method: "POST", url: "/api/v1/friends/{userId}/block", status: 200,
+    path: BlockUserParamsSchema,
+    response: AckResponseSchema,
+  },
+  unblockUser: {
+    method: "DELETE", url: "/api/v1/friends/{userId}/block", status: 200,
+    path: UnblockUserParamsSchema,
+    response: AckResponseSchema,
+  },
   listConversations: {
     method: "GET", url: "/api/v1/conversations", status: 200,
     response: ListConversationsResponseSchema,
@@ -1014,11 +1314,45 @@ export const restOperations = {
     body: CreateGroupRequestSchema,
     response: ConversationResponseSchema,
   },
+  updateConversation: {
+    method: "PATCH", url: "/api/v1/conversations/{id}", status: 200,
+    path: UpdateConversationParamsSchema,
+    body: UpdateConversationRequestSchema,
+    response: ConversationResponseSchema,
+  },
+  disbandGroup: {
+    method: "DELETE", url: "/api/v1/conversations/{id}", status: 200,
+    path: DisbandGroupParamsSchema,
+    response: AckResponseSchema,
+  },
+  transferGroupOwner: {
+    method: "POST", url: "/api/v1/conversations/{id}/transfer-owner", status: 200,
+    path: TransferGroupOwnerParamsSchema,
+    body: TransferOwnerRequestSchema,
+    response: ConversationResponseSchema,
+  },
+  leaveConversation: {
+    method: "POST", url: "/api/v1/conversations/{id}/leave", status: 200,
+    path: LeaveConversationParamsSchema,
+    response: AckResponseSchema,
+  },
+  updateConversationPreferences: {
+    method: "PATCH", url: "/api/v1/conversations/{id}/preferences", status: 200,
+    path: UpdateConversationPreferencesParamsSchema,
+    body: UpdateConversationPreferencesRequestSchema,
+    response: MemberResponseSchema,
+  },
   addMembers: {
     method: "POST", url: "/api/v1/conversations/{id}/members", status: 200,
     path: AddMembersParamsSchema,
     body: AddMembersRequestSchema,
     response: MembersResponseSchema,
+  },
+  updateMemberRole: {
+    method: "PATCH", url: "/api/v1/conversations/{id}/members/{userId}/role", status: 200,
+    path: UpdateMemberRoleParamsSchema,
+    body: UpdateMemberRoleRequestSchema,
+    response: MemberResponseSchema,
   },
   removeMember: {
     method: "DELETE", url: "/api/v1/conversations/{id}/members/{actorKind}/{actorId}", status: 200,
@@ -1042,6 +1376,34 @@ export const restOperations = {
     path: SendMessageParamsSchema,
     body: SendMessageRequestSchema,
     response: MessageResponseSchema,
+  },
+  editMessage: {
+    method: "PATCH", url: "/api/v1/conversations/{id}/messages/{messageId}", status: 200,
+    path: EditMessageParamsSchema,
+    body: EditMessageRequestSchema,
+    response: MessageResponseSchema,
+  },
+  recallMessage: {
+    method: "POST", url: "/api/v1/conversations/{id}/messages/{messageId}/recall", status: 200,
+    path: RecallMessageParamsSchema,
+    response: MessageResponseSchema,
+  },
+  toggleReaction: {
+    method: "PUT", url: "/api/v1/conversations/{id}/messages/{messageId}/reactions", status: 200,
+    path: ToggleReactionParamsSchema,
+    body: ToggleReactionRequestSchema,
+    response: MessageResponseSchema,
+  },
+  uploadAttachment: {
+    method: "POST", url: "/api/v1/attachments", status: 201,
+    contentType: "multipart/form-data",
+    response: AttachmentResponseSchema,
+  },
+  downloadAttachment: {
+    method: "GET", url: "/api/v1/attachments/{id}", status: 200,
+    path: DownloadAttachmentParamsSchema,
+    query: DownloadAttachmentQuerySchema,
+    binary: true,
   },
   listAgents: {
     method: "GET", url: "/api/v1/agents", status: 200,
@@ -1087,6 +1449,12 @@ export const restOperations = {
     method: "PATCH", url: "/api/v1/admin/users/{id}/status", status: 200,
     path: UpdateUserStatusParamsSchema,
     body: UpdateUserStatusRequestSchema,
+    response: UserResponseSchema,
+  },
+  assignUserChatNo: {
+    method: "PATCH", url: "/api/v1/admin/users/{id}/chat-no", status: 200,
+    path: AssignUserChatNoParamsSchema,
+    body: AssignUserChatNoRequestSchema,
     response: UserResponseSchema,
   },
   adminListInvites: {
@@ -1151,10 +1519,12 @@ export const ServerToClientFrameSchema = z.discriminatedUnion("type", [
   frame("error", ErrorDetailSchema),
   frame("message.ack", MessageAckPayloadSchema),
   frame("message.created", MessageCreatedPayloadSchema),
+  frame("message.updated", MessageUpdatedPayloadSchema),
   frame("message.stream.start", MessageStreamStartPayloadSchema),
   frame("message.stream.delta", MessageStreamDeltaPayloadSchema),
   frame("message.stream.end", MessageStreamEndPayloadSchema),
   frame("conversation.sync.result", ConversationSyncResultPayloadSchema),
+  frame("conversation.updated", ConversationUpdatedPayloadSchema),
   frame("conversation.read.updated", ConversationReadUpdatedPayloadSchema),
   frame("typing.updated", TypingUpdatedPayloadSchema),
   frame("presence.updated", PresenceUpdatedPayloadSchema),

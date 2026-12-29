@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/agent"
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/attachment"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/bus"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/config"
 	"github.com/hjm-chat/hjm-chat/apps/server/internal/db"
@@ -65,13 +66,15 @@ func run(ctx context.Context) error {
 	})
 	clientWS := ws.NewClient(services, cfg.CORSAllowedOrigins)
 	defer clientWS.Close()
+	attachments := attachment.NewService(pool, cfg)
 	srv := newHTTPServer(cfg.ServerAddr, httpapi.NewRouter(httpapi.RouterOptions{
-		DB:               pool,
-		AllowedOrigins:   cfg.CORSAllowedOrigins,
-		Services:         services,
-		ClientWS:         clientWS,
-		MountAgentRoutes: agent.NewHTTPHandler(agents).MountRoutes,
-		AgentWSHandler:   gateway,
+		DB:                    pool,
+		AllowedOrigins:        cfg.CORSAllowedOrigins,
+		Services:              services,
+		ClientWS:              clientWS,
+		MountAgentRoutes:      agent.NewHTTPHandler(agents).MountRoutes,
+		AgentWSHandler:        gateway,
+		MountAttachmentRoutes: attachment.NewHTTPHandler(attachments).MountRoutes,
 	}))
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
 	if err != nil {

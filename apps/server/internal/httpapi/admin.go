@@ -16,6 +16,10 @@ func mountAdmin(r chi.Router, opts RouterOptions) {
 	r.Get("/api/v1/admin/users", query(func(r request, q protocol.AdminListUsersQuery) (any, error) {
 		return s.AdminUsers(r.Context(), r.admin(), q)
 	}))
+	r.Patch("/api/v1/admin/users/{id}/chat-no", body(http.StatusOK, func(r request, in protocol.AssignUserChatNoRequest) (any, error) {
+		u, err := s.AssignUserChatNo(r.Context(), r.admin(), r.id, in.ChatNo)
+		return protocol.UserResponse{User: u}, err
+	}))
 	r.Patch("/api/v1/admin/users/{id}/status", body(http.StatusOK, func(r request, in protocol.UpdateUserStatusRequest) (any, error) {
 		u, err := s.SetUserStatus(r.Context(), r.admin(), r.id, in.Status)
 		if err == nil && u.Status == protocol.UserStatusSuspended {

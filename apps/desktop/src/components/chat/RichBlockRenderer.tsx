@@ -1,11 +1,14 @@
 import { memo, useState } from "react";
-import type { ActionCardBlock, RichBlock, ThinkingBlock, ToolCallBlock } from "@hjm/protocol";
+import type { ActionCardBlock, FileBlock, ImageBlock, RichBlock, ThinkingBlock, ToolCallBlock } from "@hjm/protocol";
 import {
-  Check, ChevronRight, Clock3, FileText, LoaderCircle, Terminal, X,
+  Check, ChevronRight, Clock3, Download, FileArchive, FileCode, FileText, ImageOff,
+  LoaderCircle, Terminal, X,
 } from "lucide-react";
+import { resolveMediaUrl } from "../../api/httpClient";
 import { useChatStore } from "../../stores/chatStore";
+import { useUIStore } from "../../stores/uiStore";
 import { ErrorLine, Icon, Spinner } from "../common";
-import { timeLabel, useDirectory } from "../directory";
+import { formatBytes, timeLabel, useDirectory } from "../directory";
 import { Markdown } from "./Markdown";
 
 function Thinking({ block }: { block: ThinkingBlock }) {
@@ -112,12 +115,67 @@ function ActionCard({ block }: { block: ActionCardBlock }) {
   );
 }
 
+function ImageAttachment({ block }: { block: ImageBlock }) {
+  const [failed, setFailed] = useState(false);
+  const openLightbox = useUIStore((s) => s.openLightbox);
+  const src = resolveMediaUrl(block.url);
+  if (!src || failed) {
+    return (
+      <div className="image-fallback">
+        <Icon icon={ImageOff} size={18} />
+        <span className="truncate">{block.alt || block.filename}</span>
+      </div>
+    );
+  }
+  const style = block.width && block.height ? { aspectRatio: `${block.width} / ${block.height}` } : undefined;
+  return (
+    <button type="button" className="image-block" aria-label={"查看大图 " + (block.alt || block.filename)}
+      onClick={() => openLightbox(src, block.filename)}>
+      <img src={src} alt={block.alt || block.filename} style={style} loading="lazy"
+        onError={() => setFailed(true)} />
+    </button>
+  );
+}
+
+function fileGlyph(filename: string) {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  if (["zip", "tar", "gz", "7z", "rar", "dmg"].includes(ext)) return FileArchive;
+  if (["ts", "tsx", "js", "go", "rs", "py", "json", "yaml", "yml", "md", "sql", "sh"].includes(ext)) return FileCode;
+  return FileText;
+}
+
+function FileAttachment({ block }: { block: FileBlock }) {
+  const href = resolveMediaUrl(block.url);
+  const downloadUrl = href ? href + (href.includes("?") ? "&download=true" : "?download=true") : "";
+  const ext = block.filename.includes(".") ? block.filename.split(".").pop()?.toUpperCase() : "";
+  return (
+    <div className="file-card">
+      <span className="file-icon"><Icon icon={fileGlyph(block.filename)} size={18} /></span>
+      <div className="file-copy">
+        <strong className="truncate" title={block.filename}>{block.filename}</strong>
+        <span className="file-meta">
+          {formatBytes(block.size_bytes)}
+          {ext && ext.length <= 6 && <> · {ext}</>}
+        </span>
+      </div>
+      {downloadUrl && (
+        <a className="icon-button file-download" href={downloadUrl} download={block.filename}
+          target="_blank" rel="noreferrer" aria-label={"下载 " + block.filename} title={"下载 " + block.filename}>
+          <Icon icon={Download} size={15} />
+        </a>
+      )}
+    </div>
+  );
+}
+
 export const RichBlockRenderer = memo(function RichBlockRenderer({ block }: { block: RichBlock }) {
   switch (block.type) {
     case "markdown": return <Markdown text={block.text} />;
     case "thinking": return <Thinking block={block} />;
     case "tool_call": return <ToolCall block={block} />;
     case "action_card": return <ActionCard block={block} />;
+    case "image": return <ImageAttachment block={block} />;
+    case "file": return <FileAttachment block={block} />;
     case "embed_card": return (
       <div className="embed">
         <Icon icon={FileText} size={18} />

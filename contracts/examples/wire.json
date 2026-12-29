@@ -34,6 +34,27 @@
       "title": "备忘.md",
       "subtitle": "更新于 3 天前",
       "badge": "本地 MCP"
+    },
+    {
+      "type": "image",
+      "id": "blk_6",
+      "attachment_id": "00000000-0000-4000-8000-000000000006",
+      "url": "/api/v1/attachments/00000000-0000-4000-8000-000000000006",
+      "filename": "latency.png",
+      "mime_type": "image/png",
+      "size_bytes": 24576,
+      "width": 1280,
+      "height": 720,
+      "alt": "调整前后的延迟对比"
+    },
+    {
+      "type": "file",
+      "id": "blk_7",
+      "attachment_id": "00000000-0000-4000-8000-000000000007",
+      "url": "/api/v1/attachments/00000000-0000-4000-8000-000000000007",
+      "filename": "变更说明.txt",
+      "mime_type": "text/plain",
+      "size_bytes": 512
     }
   ],
   "ClientToServer": [
@@ -87,6 +108,7 @@
       "payload": {
         "user": {
           "id": "00000000-0000-4000-8000-000000000001",
+          "chat_no": "100001",
           "username": "chat_test",
           "email": "user@example.invalid",
           "display_name": "Test",
@@ -262,6 +284,72 @@
           "decided_at": "2026-12-29T14:50:00Z",
           "expires_at": null,
           "created_at": "2026-12-29T14:50:00Z"
+        }
+      }
+    },
+    {
+      "type": "message.updated",
+      "ts": "2026-12-29T14:52:00Z",
+      "payload": {
+        "message": {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "conversation_id": "00000000-0000-4000-8000-000000000002",
+          "seq": 3,
+          "sender_kind": "human",
+          "sender_id": "00000000-0000-4000-8000-000000000001",
+          "client_msg_id": "c2",
+          "reply_to_message_id": "00000000-0000-4000-8000-000000000003",
+          "status": "final",
+          "blocks": [ { "type": "markdown", "id": "blk_8", "text": "已将超时调整为 300 秒。" } ],
+          "plain_text": "已将超时调整为 300 秒。",
+          "edited_at": "2026-12-29T14:52:00Z",
+          "reactions": [
+            { "emoji": "👍", "count": 1, "user_ids": [ "00000000-0000-4000-8000-000000000001" ] }
+          ],
+          "reply_preview": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "seq": 1,
+            "sender_kind": "human",
+            "sender_id": "00000000-0000-4000-8000-000000000001",
+            "plain_text": "建议调整超时时间。",
+            "status": "final"
+          },
+          "created_at": "2026-12-29T14:51:00Z",
+          "updated_at": "2026-12-29T14:52:00Z"
+        }
+      }
+    },
+    {
+      "type": "conversation.updated",
+      "ts": "2026-12-29T14:53:00Z",
+      "payload": {
+        "conversation": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "kind": "group",
+          "group_no": "10000001",
+          "title": "配置变更",
+          "avatar_url": "",
+          "announcement": "变更后请检查延迟。",
+          "direct_key": null,
+          "created_by": "00000000-0000-4000-8000-000000000001",
+          "last_seq": 3,
+          "last_message_at": "2026-12-29T14:51:00Z",
+          "created_at": "2026-12-29T14:49:00Z",
+          "updated_at": "2026-12-29T14:53:00Z",
+          "members": [
+            {
+              "conversation_id": "00000000-0000-4000-8000-000000000002",
+              "actor_kind": "human",
+              "actor_id": "00000000-0000-4000-8000-000000000001",
+              "role": "owner",
+              "agent_context_policy": "mention_only",
+              "last_read_seq": 3,
+              "joined_at": "2026-12-29T14:49:00Z",
+              "is_pinned": true,
+              "pinned_at": "2026-12-29T14:50:00Z",
+              "is_muted": false
+            }
+          ]
         }
       }
     }

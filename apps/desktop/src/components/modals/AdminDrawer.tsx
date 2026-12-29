@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import type { AdminOverviewResponse, RegistrationMode, User } from "@hjm/protocol";
 import { errorText } from "../../api/httpClient";
-import { api } from "../../stores/authStore";
+import { api, useAuthStore } from "../../stores/authStore";
 import { useSocialStore } from "../../stores/socialStore";
 import { CopyButton, ErrorLine, Icon, IconButton, Spinner, useAction } from "../common";
 import { canAdmin, timeLabel } from "../directory";
@@ -49,6 +49,8 @@ function Records({ tab, user, refresh, created }: {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [vanityTarget, setVanityTarget] = useState<string | null>(null);
+  const [vanityNo, setVanityNo] = useState("");
   const action = useAction();
   useEffect(() => {
     const controller = new AbortController();
@@ -63,6 +65,7 @@ function Records({ tab, user, refresh, created }: {
   function navigate(next: number) {
     setPage(null);
     setConfirm("");
+    setVanityTarget(null);
     setOffset(next);
     action.clear();
   }
@@ -95,14 +98,44 @@ function Records({ tab, user, refresh, created }: {
         </div>
       ))}
       {page && "users" in page && page.users.map((item) => (
-        <div className="record-row" key={item.id}>
-          <div className="person-label">
-            <strong>{item.display_name} · @{item.username}</strong>
-            <span>{item.email} · {item.role}</span>
+        <div className="admin-user-entry" key={item.id}>
+          <div className="record-row">
+            <div className="person-label">
+              <strong>
+                {item.display_name}
+                <code className="admin-chatno">HJM {item.chat_no}</code>
+              </strong>
+              <span>{item.email} · {item.role}</span>
+            </div>
+            <span className={item.status === "active" ? "secondary" : "danger"}>{item.status === "active" ? "正常" : "已封禁"}</span>
+            <button type="button" className="link" onClick={() => {
+              setVanityTarget(vanityTarget === item.id ? null : item.id);
+              setVanityNo(item.chat_no);
+              action.clear();
+            }}>分配靓号</button>
+            {item.id !== user.id && mutate(item.id, item.status === "active" ? "封禁" : "解封", () =>
+              api.request("updateUserStatus", { path: { id: item.id }, body: { status: item.status === "active" ? "suspended" : "active" } }))}
           </div>
-          <span className={item.status === "active" ? "secondary" : "danger"}>{item.status === "active" ? "正常" : "已封禁"}</span>
-          {item.id !== user.id && mutate(item.id, item.status === "active" ? "封禁" : "解封", () =>
-            api.request("updateUserStatus", { path: { id: item.id }, body: { status: item.status === "active" ? "suspended" : "active" } }))}
+          {vanityTarget === item.id && (
+            <form className="inline-subform" onSubmit={(e) => {
+              e.preventDefault();
+              void action.run(async () => {
+                const res = await api.request("assignUserChatNo", {
+                  path: { id: item.id },
+                  body: { chat_no: vanityNo.trim() },
+                });
+                if (res.user.id === user.id) useAuthStore.getState().updateUser(res.user);
+                setVanityTarget(null);
+                refresh();
+              });
+            }}>
+              <input value={vanityNo} pattern="^[1-9][0-9]{4,11}$" title="5–12 位非零开头数字"
+                placeholder="输入 5–12 位数字（如 888888）" aria-label="分配 HJM 号" required
+                onChange={(e) => setVanityNo(e.target.value)} />
+              <button type="submit" className="button small primary">确认分配</button>
+              <button type="button" className="button small" onClick={() => setVanityTarget(null)}>取消</button>
+            </form>
+          )}
         </div>
       ))}
       {page && "agents" in page && page.agents.map((agent) => (

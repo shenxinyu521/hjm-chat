@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,6 +24,8 @@ type Config struct {
 	RefreshTokenTTL     time.Duration
 	BootstrapAdminEmail string
 	CORSAllowedOrigins  []string
+	UploadDir           string
+	MaxUploadBytes      int64
 }
 
 func Load() (Config, error) {
@@ -47,6 +50,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("REFRESH_TOKEN_TTL_HOURS must be a positive whole number within time.Duration range")
 	}
 	cfg.RefreshTokenTTL = time.Duration(hours) * time.Hour
+	cfg.UploadDir, err = uploadDir(os.Getenv("UPLOAD_DIR"))
+	if err != nil {
+		return Config{}, err
+	}
+	mb, err := strconv.ParseUint(env("MAX_UPLOAD_MB", "25"), 10, 8)
+	if err != nil || mb < 1 || mb > 100 {
+		return Config{}, fmt.Errorf("MAX_UPLOAD_MB must be a whole number from 1 to 100 MiB")
+	}
+	cfg.MaxUploadBytes = int64(mb) << 20
 	if email := cfg.BootstrapAdminEmail; email != "" {
 		parsed, err := mail.ParseAddress(email)
 		if err != nil || parsed.Address != email {
@@ -65,6 +77,17 @@ func Load() (Config, error) {
 		cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, origin)
 	}
 	return cfg, nil
+}
+
+func uploadDir(raw string) (string, error) {
+	// Check before trimming so a trailing newline or tab cannot go unnoticed.
+	if strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("UPLOAD_DIR must not contain control characters")
+	}
+	if dir := strings.TrimSpace(raw); dir != "" {
+		return dir, nil
+	}
+	return "./.data/uploads", nil
 }
 
 // TestDatabaseURL is deliberately independent of DATABASE_URL. Parse with the

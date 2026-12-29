@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -91,6 +93,46 @@ func (m *MessageService) Send(ctx context.Context, userID uuid.UUID, in protocol
 	return result.Message, nil
 }
 
+func (m *MessageService) update(ctx context.Context, id, messageID uuid.UUID, change func() (protocol.Message, error)) (protocol.Message, error) {
+	if id == uuid.Nil || messageID == uuid.Nil {
+		return protocol.Message{}, ErrInvalid
+	}
+	lock := &m.dispatch[id[0]]
+	lock.Lock()
+	defer lock.Unlock()
+	msg, err := change()
+	if err != nil {
+		return protocol.Message{}, err
+	}
+	publish(ctx, m.events, ConversationTopic(id), protocol.ClientMessageUpdated, protocol.MessageUpdatedPayload{Message: msg})
+	return msg, nil
+}
+
+func (m *MessageService) EditMessage(ctx context.Context, userID, id, messageID uuid.UUID, in protocol.EditMessageRequest) (protocol.Message, error) {
+	if !validHumanBlocks(in.Blocks) {
+		return protocol.Message{}, ErrInvalid
+	}
+	return m.update(ctx, id, messageID, func() (protocol.Message, error) {
+		return m.store.EditMessage(ctx, userID, id, messageID, in)
+	})
+}
+
+func (m *MessageService) RecallMessage(ctx context.Context, userID, id, messageID uuid.UUID) (protocol.Message, error) {
+	return m.update(ctx, id, messageID, func() (protocol.Message, error) {
+		return m.store.RecallMessage(ctx, userID, id, messageID)
+	})
+}
+
+func (m *MessageService) ToggleReaction(ctx context.Context, userID, id, messageID uuid.UUID, in protocol.ToggleReactionRequest) (protocol.Message, error) {
+	in.Emoji = strings.TrimSpace(in.Emoji)
+	if in.Emoji == "" || utf8.RuneCountInString(in.Emoji) > 16 {
+		return protocol.Message{}, ErrInvalid
+	}
+	return m.update(ctx, id, messageID, func() (protocol.Message, error) {
+		return m.store.ToggleReaction(ctx, userID, id, messageID, in)
+	})
+}
+
 func validHumanBlocks(blocks []protocol.RichBlock) bool {
 	if len(blocks) == 0 {
 		return false
@@ -133,6 +175,26 @@ func validHumanBlocks(blocks []protocol.RichBlock) bool {
 				return false
 			}
 			id = b.ID
+		case *protocol.ImageBlock:
+			if b == nil || !validImage(*b) {
+				return false
+			}
+			id = b.ID
+		case protocol.ImageBlock:
+			if !validImage(b) {
+				return false
+			}
+			id = b.ID
+		case *protocol.FileBlock:
+			if b == nil || !validFile(*b) {
+				return false
+			}
+			id = b.ID
+		case protocol.FileBlock:
+			if !validFile(b) {
+				return false
+			}
+			id = b.ID
 		default:
 			// Only a persisted Agent approval may introduce an action card.
 			return false
@@ -143,6 +205,20 @@ func validHumanBlocks(blocks []protocol.RichBlock) bool {
 		ids[id] = true
 	}
 	return true
+}
+
+func validMedia(id uuid.UUID, url, name, mime string, size int64) bool {
+	return id != uuid.Nil && url != "" && name != "" && mime != "" && size > 0 && size <= MaxSequence
+}
+
+func validFile(b protocol.FileBlock) bool {
+	return validMedia(b.AttachmentID, b.URL, b.Filename, b.MIMEType, b.SizeBytes)
+}
+
+func validImage(b protocol.ImageBlock) bool {
+	return validMedia(b.AttachmentID, b.URL, b.Filename, b.MIMEType, b.SizeBytes) &&
+		(b.Width == nil || *b.Width > 0 && *b.Width <= math.MaxInt32) &&
+		(b.Height == nil || *b.Height > 0 && *b.Height <= math.MaxInt32)
 }
 
 func validTool(b protocol.ToolCallBlock) bool {

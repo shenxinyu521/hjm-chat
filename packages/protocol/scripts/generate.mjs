@@ -54,10 +54,15 @@ for (const [path, item] of Object.entries(api.paths)) {
       });
       fields.push(`${location}: ${name}Schema`);
     }
-    const body = (msg) => refName(msg.content["application/json"].schema);
-    if (op.requestBody) fields.push(`body: ${body(op.requestBody)}Schema`);
+    const jsonSchema = (content) => refName(content["application/json"].schema) + "Schema";
+    if (op.requestBody) {
+      const { content } = op.requestBody;
+      fields.push(content["multipart/form-data"]
+        ? 'contentType: "multipart/form-data"' : `body: ${jsonSchema(content)}`);
+    }
     const status = Object.keys(op.responses).find((key) => key.startsWith("2"));
-    fields.push(`response: ${body(op.responses[status])}Schema`);
+    const { content } = op.responses[status];
+    fields.push(content["application/octet-stream"] ? "binary: true" : `response: ${jsonSchema(content)}`);
     operations.push(`  ${op.operationId}: {
     method: "${method.toUpperCase()}", url: "${path}", status: ${status},
     ${fields.join(",\n    ")},
@@ -83,10 +88,17 @@ function union(schema) {
 }
 
 const keywords = new Set([
-  "type", "description", "$ref", "enum", "const", "oneOf", "format", "pattern", "minLength",
+  "type", "description", "$ref", "enum", "const", "oneOf", "anyOf", "format", "pattern", "minLength",
   "items", "minItems", "properties", "minProperties", "additionalProperties", "required",
   "minimum", "maximum", "if", "then", "else",
 ]);
+
+function nullableRef({ anyOf }) {
+  if (anyOf.length !== 2 || !anyOf[0].$ref || anyOf[1].type !== "null") {
+    throw new Error("Expected a reference followed by null in anyOf");
+  }
+  return refName(anyOf[0]);
+}
 
 // Conditional clauses constrain a subset of fields on a strict parent DTO.
 // Build the predicate schemas once, outside the per-message parse path.
@@ -109,6 +121,7 @@ function zod(s) {
     if (!keywords.has(key)) throw new Error("Unsupported schema keyword " + key);
   }
   if (s.$ref) return refName(s) + "Schema";
+  if (s.anyOf) return nullableRef(s) + "Schema.nullable()";
   if (s.oneOf) {
     const { variants, key } = union(s);
     return `z.discriminatedUnion("${key}", [\n${variants.map((v) => "  " + v + "Schema,").join("\n")}\n])`;
@@ -188,12 +201,13 @@ import (
 
 function goName(key) {
   return key.replace(/Id$/, "ID").split(/[_.]/).map((s) =>
-    ["id", "url", "ip", "db", "dm", "ws", "mcp"].includes(s) ? s.toUpperCase() : upperFirst(s)
-  ).join("");
+    ["id", "url", "ip", "db", "dm", "ws", "mcp", "mime"].includes(s) ? s.toUpperCase() : upperFirst(s)
+  ).join("").replace(/Ids$/, "IDs");
 }
 
 function goType(s) {
   if (s.$ref) return refName(s);
+  if (s.anyOf) return "*" + nullableRef(s);
   if (Array.isArray(s.type)) return "*" + goType({ ...s, type: s.type[0] });
   if (s.type === "array") return "[]" + goType(s.items);
   if (s.format === "uuid") return "uuid.UUID";
@@ -242,9 +256,12 @@ for (const [name, schema] of schemas) {
   } else if (schema.properties) {
     const fields = properties(schema).map(({ key, field, optional }) => {
       let type = goType(field);
-      if (optional && !type.startsWith("[]") && !type.startsWith("map[")) type = "*" + type;
+      if (optional && !type.startsWith("*") && !type.startsWith("[]") && !type.startsWith("map[")) type = "*" + type;
       const tag = key + (optional ? ",omitzero" : "");
-      return `${goName(key)} ${type} \`json:"${tag}"\``;
+      // Agent history uses a strict pgx scan of the v0.1 Message columns.
+      // Keep optional enrichments on the wire without requiring them in that projection.
+      const dbTag = name === "Message" && optional ? ' db:"-"' : "";
+      return `${goName(key)} ${type} \`json:"${tag}"${dbTag}\``;
     });
     go.push(`type ${name} struct {\n${fields.join("\n")}\n}`);
   } else {

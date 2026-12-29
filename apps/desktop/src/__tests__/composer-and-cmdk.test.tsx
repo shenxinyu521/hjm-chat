@@ -14,10 +14,10 @@ import { useAppearanceStore } from "../lib/appearance";
 
 const ts = "2026-12-29T14:50:00Z";
 const me: User = {
-  id: crypto.randomUUID(), username: "myname", email: "me@example.com", display_name: "小林", avatar_url: "",
+  id: crypto.randomUUID(), chat_no: "100001", username: "myname", email: "me@example.com", display_name: "小林", avatar_url: "",
   role: "member", status: "active", created_at: ts, updated_at: ts,
 };
-const friend: PublicUser = { id: crypto.randomUUID(), username: "maya", display_name: "林川", avatar_url: "" };
+const friend: PublicUser = { id: crypto.randomUUID(), chat_no: "100002", username: "maya", display_name: "林川", avatar_url: "" };
 const agent: Agent = {
   id: crypto.randomUUID(), owner_user_id: me.id, handle: "ops-agent", display_name: "运维助手",
   description: "检查服务状态", mode: "reverse_ws", status: "active", avatar_url: "", last_seen_at: null,
@@ -194,13 +194,20 @@ describe("workspace shortcuts, permissions and scrolling", () => {
     expect(screen.queryByText("回到底部")).toBeNull();
   });
 
-  it("shows a newly rotated Agent token only until closing the modal", async () => {
+  it("hides Agent Center in 1.0 pure-IM mode by default and shows a newly rotated Agent token when enabled", async () => {
     const user = userEvent.setup();
     const token = "hjm_ag_demo_once";
     const fetch = vi.fn(async (url: string) => url.endsWith("rotate-token")
-      ? Response.json({ agent, token }) : Response.json({ agents: [agent] }));
+      ? Response.json({ agent, token })
+      : url.endsWith("sessions")
+        ? Response.json({ sessions: [] })
+        : Response.json({ agents: [agent] }));
     vi.stubGlobal("fetch", fetch);
     render(<AppShell user={me} />);
+    expect(screen.queryByRole("button", { name: "Agent 中心" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await user.click(screen.getByRole("switch", { name: "启用 Agent 扩展" }));
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Agent 中心" }));
     await user.click(screen.getByText("轮换 Token"));
     await user.click(screen.getByText("确认轮换"));
@@ -209,7 +216,7 @@ describe("workspace shortcuts, permissions and scrolling", () => {
     expect(JSON.stringify(localStorage)).not.toContain(token);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(useSocialStore.getState().secret).toBeNull());
-    await user.click(screen.getByText("Agent 中心"));
+    await user.click(screen.getByRole("button", { name: "Agent 中心" }));
     await screen.findByText("轮换 Token");
     expect(screen.queryByText(token)).toBeNull();
   });

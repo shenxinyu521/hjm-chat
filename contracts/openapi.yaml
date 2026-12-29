@@ -1,8 +1,8 @@
 openapi: "3.1.0"
 info:
   title: HJM·CHAT REST
-  version: "0.1.0"
-  description: Stage 0 freezes the v1 contract. Only healthz is served in Stage 0. Admin operations require owner or admin and are audited.
+  version: "0.2.0"
+  description: Includes v0.2 IM operations frozen for Stage 1 implementation. Admin operations require owner or admin and are audited.
 security: [{ bearerAuth: [] }]
 paths:
   /api/v1/healthz:
@@ -46,7 +46,7 @@ paths:
     post:
       operationId: login
       tags: [auth]
-      summary: Open a session with username or email
+      summary: Open a session with HJM number, email, or username
       security: []
       requestBody:
         required: true
@@ -109,11 +109,75 @@ paths:
               schema: { $ref: "#/components/schemas/MeResponse" }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      summary: Change the current user's password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/sessions:
+    get:
+      operationId: listSessions
+      tags: [auth]
+      summary: List sessions for the current user
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListSessionsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      tags: [auth]
+      summary: Revoke a session
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/me:
+    patch:
+      operationId: updateProfile
+      tags: [users]
+      summary: Update the current user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProfileRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/users/search:
     get:
       operationId: searchUsers
       tags: [users]
-      summary: Find users by name
+      summary: Find users by HJM number, display name, or username
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
       responses:
@@ -197,6 +261,83 @@ paths:
               schema: { $ref: "#/components/schemas/FriendshipResponse" }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/blocked:
+    get:
+      operationId: listBlockedUsers
+      tags: [friends]
+      summary: List users blocked by the current user
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListFriendsResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/{userId}/remark:
+    patch:
+      operationId: updateFriendRemark
+      tags: [friends]
+      summary: Set or clear a private friend remark
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateFriendRemarkRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/{userId}:
+    delete:
+      operationId: removeFriend
+      tags: [friends]
+      summary: Remove a friend
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/friends/{userId}/block:
+    post:
+      operationId: blockUser
+      tags: [friends]
+      summary: Block a user
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unblockUser
+      tags: [friends]
+      summary: Unblock a user
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/conversations:
     get:
       operationId: listConversations
@@ -264,6 +405,95 @@ paths:
               schema: { $ref: "#/components/schemas/ConversationResponse" }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}:
+    patch:
+      operationId: updateConversation
+      tags: [conversations]
+      summary: Update the group title, announcement or avatar
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateConversationRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: disbandGroup
+      tags: [conversations]
+      summary: Disband a group
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/transfer-owner:
+    post:
+      operationId: transferGroupOwner
+      tags: [conversations]
+      summary: Transfer group ownership to another member
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TransferOwnerRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/leave:
+    post:
+      operationId: leaveConversation
+      tags: [conversations]
+      summary: Leave a conversation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AckResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/preferences:
+    patch:
+      operationId: updateConversationPreferences
+      tags: [conversations]
+      summary: Update the current member's preferences
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateConversationPreferencesRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/conversations/{id}/members:
     post:
       operationId: addMembers
@@ -282,6 +512,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MembersResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/members/{userId}/role:
+    patch:
+      operationId: updateMemberRole
+      tags: [conversations]
+      summary: Set a group member's role
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateMemberRoleRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberResponse" }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/conversations/{id}/members/{actorKind}/{actorId}:
@@ -357,6 +608,109 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MessageResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/messages/{messageId}:
+    patch:
+      operationId: editMessage
+      tags: [conversations]
+      summary: Edit a message
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EditMessageRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/messages/{messageId}/recall:
+    post:
+      operationId: recallMessage
+      tags: [conversations]
+      summary: Recall a message
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{id}/messages/{messageId}/reactions:
+    put:
+      operationId: toggleReaction
+      tags: [conversations]
+      summary: Set or clear the current user's reaction
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToggleReactionRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/attachments:
+    post:
+      operationId: uploadAttachment
+      tags: [attachments]
+      summary: Upload an image, file or avatar
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, kind]
+              properties:
+                file: { type: string, format: binary }
+                kind: { $ref: "#/components/schemas/AttachmentKind" }
+                conversation_id: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/attachments/{id}:
+    get:
+      operationId: downloadAttachment
+      tags: [attachments]
+      summary: Download an attachment
+      description: Supply a Bearer token or both exp and sig from a signed attachment URL.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: exp, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+        - { name: sig, in: query, required: false, schema: { type: string } }
+        - { name: download, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/agents:
@@ -509,6 +863,29 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateUserStatusRequest" }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        '403': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{id}/chat-no:
+    patch:
+      operationId: assignUserChatNo
+      tags: [admin]
+      summary: Assign a custom or reserved vanity HJM number to a user
+      x-required-roles: [owner, admin]
+      x-audit: true
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignUserChatNoRequest" }
       responses:
         '200':
           description: Success
@@ -672,6 +1049,7 @@ components:
     AgentContextPolicy: { $ref: "./entities.schema.json#/$defs/AgentContextPolicy" }
     ConversationKind: { $ref: "./entities.schema.json#/$defs/ConversationKind" }
     MessageStatus: { $ref: "./entities.schema.json#/$defs/MessageStatus" }
+    AttachmentKind: { $ref: "./entities.schema.json#/$defs/AttachmentKind" }
     StreamStatus: { $ref: "./entities.schema.json#/$defs/StreamStatus" }
     ApprovalDecision: { $ref: "./entities.schema.json#/$defs/ApprovalDecision" }
     ErrorDetail: { $ref: "./entities.schema.json#/$defs/ErrorDetail" }
@@ -680,6 +1058,7 @@ components:
     PublicUser: { $ref: "./entities.schema.json#/$defs/PublicUser" }
     User: { $ref: "./entities.schema.json#/$defs/User" }
     RefreshSession: { $ref: "./entities.schema.json#/$defs/RefreshSession" }
+    SessionInfo: { $ref: "./entities.schema.json#/$defs/SessionInfo" }
     InviteCode: { $ref: "./entities.schema.json#/$defs/InviteCode" }
     SystemSetting: { $ref: "./entities.schema.json#/$defs/SystemSetting" }
     RegistrationSetting: { $ref: "./entities.schema.json#/$defs/RegistrationSetting" }
@@ -691,7 +1070,10 @@ components:
     Agent: { $ref: "./entities.schema.json#/$defs/Agent" }
     ConversationMember: { $ref: "./entities.schema.json#/$defs/ConversationMember" }
     Conversation: { $ref: "./entities.schema.json#/$defs/Conversation" }
+    ReactionGroup: { $ref: "./entities.schema.json#/$defs/ReactionGroup" }
+    ReplyPreview: { $ref: "./entities.schema.json#/$defs/ReplyPreview" }
     Message: { $ref: "./entities.schema.json#/$defs/Message" }
+    Attachment: { $ref: "./entities.schema.json#/$defs/Attachment" }
     Approval: { $ref: "./entities.schema.json#/$defs/Approval" }
     AgentApproval: { $ref: "./entities.schema.json#/$defs/AgentApproval" }
     AuditLog: { $ref: "./entities.schema.json#/$defs/AuditLog" }
@@ -713,7 +1095,7 @@ components:
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [username, email, password, display_name]
+      required: [email, password, display_name]
       properties:
         username: { type: string, pattern: "^[a-zA-Z0-9_]{3,32}$" }
         email: { type: string, format: email }
@@ -726,7 +1108,7 @@ components:
       additionalProperties: false
       required: [identifier, password]
       properties:
-        identifier: { type: string, minLength: 1, description: Username or email address. }
+        identifier: { type: string, minLength: 1, description: "HJM number (chat_no), email address, or username." }
         password: { type: string, minLength: 1 }
         device_name: { type: string }
     RefreshRequest:
@@ -750,6 +1132,27 @@ components:
         access_token: { type: string, minLength: 1 }
         refresh_token: { type: string, minLength: 1 }
         expires_at: { type: string, format: date-time }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, minLength: 1 }
+        new_password: { type: string, minLength: 1 }
+    ListSessionsResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions: { type: array, items: { $ref: "#/components/schemas/SessionInfo" } }
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        display_name: { type: string, minLength: 1 }
+        bio: { type: string }
+        avatar_url: { type: string }
     MeResponse:
       type: object
       additionalProperties: false
@@ -768,6 +1171,12 @@ components:
       required: [friends]
       properties:
         friends: { type: array, items: { $ref: "#/components/schemas/PublicUser" } }
+    UpdateFriendRemarkRequest:
+      type: object
+      additionalProperties: false
+      required: [remark]
+      properties:
+        remark: { type: string }
     ListFriendRequestsResponse:
       type: object
       additionalProperties: false
@@ -812,6 +1221,34 @@ components:
         title: { type: string, minLength: 1 }
         members: { type: array, items: { $ref: "#/components/schemas/Actor" }, minItems: 1 }
         avatar_url: { type: string }
+    UpdateConversationRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1 }
+        announcement: { type: string }
+        avatar_url: { type: string }
+    UpdateMemberRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, member] }
+    TransferOwnerRequest:
+      type: object
+      additionalProperties: false
+      required: [new_owner_id]
+      properties:
+        new_owner_id: { type: string, format: uuid }
+    UpdateConversationPreferencesRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        is_pinned: { type: boolean }
+        is_muted: { type: boolean }
+        hide: { type: boolean }
     ConversationResponse:
       type: object
       additionalProperties: false
@@ -858,12 +1295,32 @@ components:
         reply_to_message_id: { type: string, format: uuid }
         blocks: { type: array, items: { $ref: "#/components/schemas/RichBlock" }, minItems: 1 }
         plain_text: { type: string }
+    EditMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [blocks]
+      properties:
+        blocks: { type: array, items: { $ref: "#/components/schemas/RichBlock" }, minItems: 1 }
+        plain_text: { type: string }
+    ToggleReactionRequest:
+      type: object
+      additionalProperties: false
+      required: [emoji, active]
+      properties:
+        emoji: { type: string, minLength: 1 }
+        active: { type: boolean }
     MessageResponse:
       type: object
       additionalProperties: false
       required: [message]
       properties:
         message: { $ref: "#/components/schemas/Message" }
+    AttachmentResponse:
+      type: object
+      additionalProperties: false
+      required: [attachment]
+      properties:
+        attachment: { $ref: "#/components/schemas/Attachment" }
     ListAgentsResponse:
       type: object
       additionalProperties: false
@@ -939,6 +1396,12 @@ components:
       required: [status]
       properties:
         status: { $ref: "#/components/schemas/UserStatus" }
+    AssignUserChatNoRequest:
+      type: object
+      additionalProperties: false
+      required: [chat_no]
+      properties:
+        chat_no: { type: string, pattern: "^[1-9][0-9]{4,11}$" }
     UserResponse:
       type: object
       additionalProperties: false

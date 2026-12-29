@@ -25,11 +25,11 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case "unauthorized", "invalid_credentials":
 		status = http.StatusUnauthorized
 		w.Header().Set("WWW-Authenticate", "Bearer")
-	case "forbidden", "suspended", "invalid_invite":
+	case "forbidden", "suspended", "invalid_invite", "blocked":
 		status = http.StatusForbidden
 	case "not_found":
 		status = http.StatusNotFound
-	case "conflict", "last_owner":
+	case "conflict", "last_owner", "conversation_disbanded", "recall_window_expired":
 		status = http.StatusConflict
 	case "timeout":
 		status = http.StatusGatewayTimeout
@@ -39,8 +39,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 
 type request struct {
 	*http.Request
-	user protocol.User
-	id   uuid.UUID
+	user                  protocol.User
+	sessionID             uuid.UUID
+	id, userID, messageID uuid.UUID
+}
+
+func ack(err error) (any, error) {
+	return protocol.AckResponse{Ok: err == nil}, err
 }
 
 func (r request) admin() service.AdminActor {
@@ -63,13 +68,21 @@ func endpoint(status int, fn func(request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req := request{Request: r}
 		req.user, _ = userFromContext(r.Context()) // Optional on public Auth endpoints.
-		if raw := chi.URLParam(r, "id"); raw != "" {
-			id, err := parseID(raw)
-			if err != nil {
-				writeError(w, r, err)
-				return
+		req.sessionID, _ = SessionIDFromContext(r.Context())
+		for _, param := range []struct {
+			name string
+			dst  *uuid.UUID
+		}{
+			{"id", &req.id}, {"userId", &req.userID}, {"messageId", &req.messageID},
+		} {
+			if raw := chi.URLParam(r, param.name); raw != "" {
+				id, err := parseID(raw)
+				if err != nil {
+					writeError(w, r, err)
+					return
+				}
+				*param.dst = id
 			}
-			req.id = id
 		}
 		result, err := fn(req)
 		if err != nil {

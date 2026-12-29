@@ -9,14 +9,16 @@ import { useSocialStore } from "../../stores/socialStore";
 import { useUIStore } from "../../stores/uiStore";
 import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
-import { Avatar, ErrorLine, Icon, IconButton, Spinner } from "../common";
+import { Avatar, ErrorLine, Icon, IconButton, IdPill, Spinner } from "../common";
 import { canAdmin, useDirectory } from "../directory";
 import { InspectorPane } from "../inspector/InspectorPane";
 import { AdminDrawer } from "../modals/AdminDrawer";
 import { AgentsModal } from "../modals/AgentsModal";
 import { CommandPalette } from "../modals/CommandPalette";
+import { Lightbox } from "../modals/Lightbox";
 import { SettingsModal } from "../modals/SettingsModal";
 import { SocialModal } from "../modals/SocialModal";
+import { WelcomeChatNoModal } from "../modals/WelcomeChatNoModal";
 import { Sidebar } from "./Sidebar";
 
 function ConnectionBanner() {
@@ -46,14 +48,15 @@ function RoomTitle({ conversation }: { conversation: Conversation }) {
         <Avatar person={person} size="small" />
         <div className="room-heading">
           <h1 className="truncate">{person.name}</h1>
+          {conversation.disbanded_at && <span className="badge danger">已解散</span>}
           <span className="room-status truncate">
             {typing?.length
               ? <span className="typing-label">{typing.map((actor) => directory.member(actor).name).join("、")} 正在输入…</span>
               : person.kind === "group"
-                ? (conversation.members?.length ?? 0) + " 位成员"
+                ? [(conversation.members?.length ?? 0) + " 位成员", person.groupNo ? "群号 " + person.groupNo : ""].filter(Boolean).join(" · ")
                 : person.kind === "agent" && person.handle
                   ? `@${person.handle} · ${person.online ? "在线" : "离线"}`
-                  : person.online ? "在线" : "离线"}
+                  : [person.online ? "在线" : "离线", person.chatNo ? "HJM 号 " + person.chatNo : ""].filter(Boolean).join(" · ")}
           </span>
         </div>
       </div>
@@ -68,14 +71,18 @@ function Welcome({ user }: { user: User }) {
   const error = useChatStore((s) => s.listError);
   const load = useChatStore((s) => s.loadConversations);
   const open = useUIStore((s) => s.open);
+  const agentsEnabled = useUIStore((s) => s.agentsEnabled);
   if (loading || error) return (
     <div className="empty-state">{loading ? <Spinner /> : <ErrorLine retry={load}>{error}</ErrorLine>}</div>
   );
   return (
     <section className="empty-state welcome">
       <h2>你好，{user.display_name}</h2>
-      <p>选择一个会话，或发起新的对话与协作。</p>
-      <div className="welcome-actions">
+      <p>选择一个会话，或发起新的聊天。</p>
+      <div className="welcome-id">
+        <IdPill label="我的 HJM 号" value={user.chat_no} />
+      </div>
+      <div className="welcome-actions" data-cols={agentsEnabled ? 3 : 2}>
         <button onClick={() => open("friends")}>
           <Icon icon={UserRoundPlus} size={16} />
           <span>查找好友</span>
@@ -86,11 +93,13 @@ function Welcome({ user }: { user: User }) {
           <span>创建群聊</span>
           <Icon icon={ChevronRight} size={14} />
         </button>
-        <button onClick={() => open("agents")}>
-          <Icon icon={Cpu} size={16} />
-          <span>连接 Agent</span>
-          <Icon icon={ChevronRight} size={14} />
-        </button>
+        {agentsEnabled && (
+          <button onClick={() => open("agents")}>
+            <Icon icon={Cpu} size={16} />
+            <span>连接 Agent</span>
+            <Icon icon={ChevronRight} size={14} />
+          </button>
+        )}
       </div>
       <p className="welcome-hint">按 <kbd>⌘K</kbd> 快速切换会话与命令</p>
     </section>
@@ -98,7 +107,7 @@ function Welcome({ user }: { user: User }) {
 }
 
 export function AppShell({ user }: { user: User }) {
-  const { modal, open, sidebarOpen, toggleSidebar, inspectorOpen } = useUIStore();
+  const { modal, open, sidebarOpen, toggleSidebar, inspectorOpen, agentsEnabled } = useUIStore();
   const room = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId));
 
   useEffect(() => {
@@ -133,9 +142,11 @@ export function AppShell({ user }: { user: User }) {
       </div>
       {modal === "commands" && <CommandPalette user={user} />}
       {(modal === "friends" || modal === "group") && <SocialModal initialGroup={modal === "group"} user={user} />}
-      {modal === "agents" && <AgentsModal user={user} />}
+      {modal === "agents" && agentsEnabled && <AgentsModal user={user} />}
       {modal === "settings" && <SettingsModal user={user} />}
       {modal === "admin" && canAdmin(user.role) && <AdminDrawer user={user} />}
+      <WelcomeChatNoModal />
+      <Lightbox />
     </>
   );
 }

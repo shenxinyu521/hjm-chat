@@ -80,6 +80,29 @@ type EmbedCardBlock struct {
 	Badge    *string `json:"badge,omitzero"`
 }
 
+type ImageBlock struct {
+	Type         string    `json:"type"`
+	ID           string    `json:"id"`
+	AttachmentID uuid.UUID `json:"attachment_id"`
+	URL          string    `json:"url"`
+	Filename     string    `json:"filename"`
+	MIMEType     string    `json:"mime_type"`
+	SizeBytes    int64     `json:"size_bytes"`
+	Width        *int64    `json:"width,omitzero"`
+	Height       *int64    `json:"height,omitzero"`
+	Alt          *string   `json:"alt,omitzero"`
+}
+
+type FileBlock struct {
+	Type         string    `json:"type"`
+	ID           string    `json:"id"`
+	AttachmentID uuid.UUID `json:"attachment_id"`
+	URL          string    `json:"url"`
+	Filename     string    `json:"filename"`
+	MIMEType     string    `json:"mime_type"`
+	SizeBytes    int64     `json:"size_bytes"`
+}
+
 type RichBlock struct{ Value RichBlockValue }
 type RichBlockValue interface{ marshalRichBlock() ([]byte, error) }
 
@@ -107,6 +130,10 @@ func (v *RichBlock) UnmarshalJSON(data []byte) error {
 		target = new(ActionCardBlock)
 	case "embed_card":
 		target = new(EmbedCardBlock)
+	case "image":
+		target = new(ImageBlock)
+	case "file":
+		target = new(FileBlock)
 	default:
 		return fmt.Errorf("unknown RichBlock type: %q", tag.Type)
 	}
@@ -139,6 +166,16 @@ func (v ActionCardBlock) marshalRichBlock() ([]byte, error) {
 
 func (v EmbedCardBlock) marshalRichBlock() ([]byte, error) {
 	v.Type = "embed_card"
+	return json.Marshal(v)
+}
+
+func (v ImageBlock) marshalRichBlock() ([]byte, error) {
+	v.Type = "image"
+	return json.Marshal(v)
+}
+
+func (v FileBlock) marshalRichBlock() ([]byte, error) {
+	v.Type = "file"
 	return json.Marshal(v)
 }
 
@@ -230,6 +267,14 @@ const (
 	MessageStatusRecalled  MessageStatus = "recalled"
 )
 
+type AttachmentKind string
+
+const (
+	AttachmentKindImage  AttachmentKind = "image"
+	AttachmentKindFile   AttachmentKind = "file"
+	AttachmentKindAvatar AttachmentKind = "avatar"
+)
+
 type StreamStatus string
 
 const (
@@ -261,16 +306,21 @@ type Actor struct {
 
 type PublicUser struct {
 	ID          uuid.UUID `json:"id"`
+	ChatNo      string    `json:"chat_no"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name"`
 	AvatarURL   string    `json:"avatar_url"`
+	Bio         *string   `json:"bio,omitzero"`
+	Remark      *string   `json:"remark,omitzero"`
 }
 
 type User struct {
 	ID          uuid.UUID  `json:"id"`
+	ChatNo      string     `json:"chat_no"`
 	Username    string     `json:"username"`
 	DisplayName string     `json:"display_name"`
 	AvatarURL   string     `json:"avatar_url"`
+	Bio         *string    `json:"bio,omitzero"`
 	Email       string     `json:"email"`
 	Role        Role       `json:"role"`
 	Status      UserStatus `json:"status"`
@@ -285,6 +335,14 @@ type RefreshSession struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type SessionInfo struct {
+	ID         uuid.UUID `json:"id"`
+	DeviceName string    `json:"device_name"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	IsCurrent  bool      `json:"is_current"`
 }
 
 type InviteCode struct {
@@ -361,13 +419,19 @@ type ConversationMember struct {
 	AgentContextPolicy AgentContextPolicy `json:"agent_context_policy"`
 	LastReadSeq        int64              `json:"last_read_seq"`
 	JoinedAt           time.Time          `json:"joined_at"`
+	IsPinned           *bool              `json:"is_pinned,omitzero"`
+	PinnedAt           *time.Time         `json:"pinned_at,omitzero"`
+	IsMuted            *bool              `json:"is_muted,omitzero"`
 }
 
 type Conversation struct {
 	ID            uuid.UUID            `json:"id"`
 	Kind          ConversationKind     `json:"kind"`
+	GroupNo       *string              `json:"group_no,omitzero"`
 	Title         string               `json:"title"`
 	AvatarURL     string               `json:"avatar_url"`
+	Announcement  *string              `json:"announcement,omitzero"`
+	DisbandedAt   *time.Time           `json:"disbanded_at,omitzero"`
 	DirectKey     *string              `json:"direct_key"`
 	CreatedBy     uuid.UUID            `json:"created_by"`
 	LastSeq       int64                `json:"last_seq"`
@@ -377,19 +441,52 @@ type Conversation struct {
 	Members       []ConversationMember `json:"members,omitzero"`
 }
 
+type ReactionGroup struct {
+	Emoji   string      `json:"emoji"`
+	Count   int64       `json:"count"`
+	UserIDs []uuid.UUID `json:"user_ids"`
+}
+
+type ReplyPreview struct {
+	ID         uuid.UUID     `json:"id"`
+	Seq        int64         `json:"seq"`
+	SenderKind SenderKind    `json:"sender_kind"`
+	SenderID   *uuid.UUID    `json:"sender_id"`
+	PlainText  string        `json:"plain_text"`
+	Status     MessageStatus `json:"status"`
+}
+
 type Message struct {
-	ID               uuid.UUID     `json:"id"`
-	ConversationID   uuid.UUID     `json:"conversation_id"`
-	Seq              int64         `json:"seq"`
-	SenderKind       SenderKind    `json:"sender_kind"`
-	SenderID         *uuid.UUID    `json:"sender_id"`
-	ClientMsgID      *string       `json:"client_msg_id"`
-	ReplyToMessageID *uuid.UUID    `json:"reply_to_message_id"`
-	Status           MessageStatus `json:"status"`
-	Blocks           MessageBlocks `json:"blocks"`
-	PlainText        string        `json:"plain_text"`
-	CreatedAt        time.Time     `json:"created_at"`
-	UpdatedAt        time.Time     `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	ConversationID   uuid.UUID       `json:"conversation_id"`
+	Seq              int64           `json:"seq"`
+	SenderKind       SenderKind      `json:"sender_kind"`
+	SenderID         *uuid.UUID      `json:"sender_id"`
+	ClientMsgID      *string         `json:"client_msg_id"`
+	ReplyToMessageID *uuid.UUID      `json:"reply_to_message_id"`
+	Status           MessageStatus   `json:"status"`
+	Blocks           MessageBlocks   `json:"blocks"`
+	PlainText        string          `json:"plain_text"`
+	EditedAt         *time.Time      `json:"edited_at,omitzero" db:"-"`
+	RecalledAt       *time.Time      `json:"recalled_at,omitzero" db:"-"`
+	Reactions        []ReactionGroup `json:"reactions,omitzero" db:"-"`
+	ReplyPreview     *ReplyPreview   `json:"reply_preview,omitzero" db:"-"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type Attachment struct {
+	ID             uuid.UUID      `json:"id"`
+	UploaderID     uuid.UUID      `json:"uploader_id"`
+	ConversationID *uuid.UUID     `json:"conversation_id"`
+	Kind           AttachmentKind `json:"kind"`
+	Filename       string         `json:"filename"`
+	MIMEType       string         `json:"mime_type"`
+	SizeBytes      int64          `json:"size_bytes"`
+	Width          *int64         `json:"width"`
+	Height         *int64         `json:"height"`
+	URL            string         `json:"url"`
+	CreatedAt      time.Time      `json:"created_at"`
 }
 
 type Approval struct {
@@ -467,6 +564,10 @@ type MessageAckPayload struct {
 }
 
 type MessageCreatedPayload struct {
+	Message Message `json:"message"`
+}
+
+type MessageUpdatedPayload struct {
 	Message Message `json:"message"`
 }
 
@@ -555,6 +656,10 @@ type ConversationSyncResultPayload struct {
 	ConversationID uuid.UUID `json:"conversation_id"`
 	Messages       []Message `json:"messages"`
 	HasMore        bool      `json:"has_more"`
+}
+
+type ConversationUpdatedPayload struct {
+	Conversation Conversation `json:"conversation"`
 }
 
 type ConversationReadPayload struct {
@@ -720,7 +825,7 @@ type AckResponse struct {
 }
 
 type RegisterRequest struct {
-	Username    string  `json:"username"`
+	Username    *string `json:"username,omitzero"`
 	Email       string  `json:"email"`
 	Password    string  `json:"password"`
 	DisplayName string  `json:"display_name"`
@@ -749,6 +854,21 @@ type AuthResponse struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+type ListSessionsResponse struct {
+	Sessions []SessionInfo `json:"sessions"`
+}
+
+type UpdateProfileRequest struct {
+	DisplayName *string `json:"display_name,omitzero"`
+	Bio         *string `json:"bio,omitzero"`
+	AvatarURL   *string `json:"avatar_url,omitzero"`
+}
+
 type MeResponse struct {
 	User User `json:"user"`
 }
@@ -759,6 +879,10 @@ type SearchUsersResponse struct {
 
 type ListFriendsResponse struct {
 	Friends []PublicUser `json:"friends"`
+}
+
+type UpdateFriendRemarkRequest struct {
+	Remark string `json:"remark"`
 }
 
 type ListFriendRequestsResponse struct {
@@ -789,6 +913,26 @@ type CreateGroupRequest struct {
 	Title     string  `json:"title"`
 	Members   []Actor `json:"members"`
 	AvatarURL *string `json:"avatar_url,omitzero"`
+}
+
+type UpdateConversationRequest struct {
+	Title        *string `json:"title,omitzero"`
+	Announcement *string `json:"announcement,omitzero"`
+	AvatarURL    *string `json:"avatar_url,omitzero"`
+}
+
+type UpdateMemberRoleRequest struct {
+	Role string `json:"role"`
+}
+
+type TransferOwnerRequest struct {
+	NewOwnerID uuid.UUID `json:"new_owner_id"`
+}
+
+type UpdateConversationPreferencesRequest struct {
+	IsPinned *bool `json:"is_pinned,omitzero"`
+	IsMuted  *bool `json:"is_muted,omitzero"`
+	Hide     *bool `json:"hide,omitzero"`
 }
 
 type ConversationResponse struct {
@@ -823,8 +967,22 @@ type SendMessageRequest struct {
 	PlainText        *string     `json:"plain_text,omitzero"`
 }
 
+type EditMessageRequest struct {
+	Blocks    []RichBlock `json:"blocks"`
+	PlainText *string     `json:"plain_text,omitzero"`
+}
+
+type ToggleReactionRequest struct {
+	Emoji  string `json:"emoji"`
+	Active bool   `json:"active"`
+}
+
 type MessageResponse struct {
 	Message Message `json:"message"`
+}
+
+type AttachmentResponse struct {
+	Attachment Attachment `json:"attachment"`
 }
 
 type ListAgentsResponse struct {
@@ -881,6 +1039,10 @@ type UpdateUserStatusRequest struct {
 	Status UserStatus `json:"status"`
 }
 
+type AssignUserChatNoRequest struct {
+	ChatNo string `json:"chat_no"`
+}
+
 type UserResponse struct {
 	User User `json:"user"`
 }
@@ -917,6 +1079,10 @@ type SettingsResponse struct {
 	Settings SystemSettings `json:"settings"`
 }
 
+type RevokeSessionParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
 type SearchUsersQuery struct {
 	Q string `json:"q"`
 }
@@ -929,8 +1095,49 @@ type RejectFriendRequestParams struct {
 	ID uuid.UUID `json:"id"`
 }
 
+type UpdateFriendRemarkParams struct {
+	UserID uuid.UUID `json:"userId"`
+}
+
+type RemoveFriendParams struct {
+	UserID uuid.UUID `json:"userId"`
+}
+
+type BlockUserParams struct {
+	UserID uuid.UUID `json:"userId"`
+}
+
+type UnblockUserParams struct {
+	UserID uuid.UUID `json:"userId"`
+}
+
+type UpdateConversationParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type DisbandGroupParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type TransferGroupOwnerParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type LeaveConversationParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type UpdateConversationPreferencesParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
 type AddMembersParams struct {
 	ID uuid.UUID `json:"id"`
+}
+
+type UpdateMemberRoleParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"userId"`
 }
 
 type RemoveMemberParams struct {
@@ -958,6 +1165,31 @@ type SendMessageParams struct {
 	ID uuid.UUID `json:"id"`
 }
 
+type EditMessageParams struct {
+	ID        uuid.UUID `json:"id"`
+	MessageID uuid.UUID `json:"messageId"`
+}
+
+type RecallMessageParams struct {
+	ID        uuid.UUID `json:"id"`
+	MessageID uuid.UUID `json:"messageId"`
+}
+
+type ToggleReactionParams struct {
+	ID        uuid.UUID `json:"id"`
+	MessageID uuid.UUID `json:"messageId"`
+}
+
+type DownloadAttachmentParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type DownloadAttachmentQuery struct {
+	Exp      *int64  `json:"exp,omitzero"`
+	Sig      *string `json:"sig,omitzero"`
+	Download *bool   `json:"download,omitzero"`
+}
+
 type UpdateAgentParams struct {
 	ID uuid.UUID `json:"id"`
 }
@@ -982,6 +1214,10 @@ type AdminListUsersQuery struct {
 }
 
 type UpdateUserStatusParams struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type AssignUserChatNoParams struct {
 	ID uuid.UUID `json:"id"`
 }
 
@@ -1046,6 +1282,8 @@ func (e Envelope) DecodeServerToClient() (any, error) {
 		target = new(MessageAckPayload)
 	case ClientMessageCreated:
 		target = new(MessageCreatedPayload)
+	case ClientMessageUpdated:
+		target = new(MessageUpdatedPayload)
 	case ClientMessageStreamStart:
 		target = new(MessageStreamStartPayload)
 	case ClientMessageStreamDelta:
@@ -1054,6 +1292,8 @@ func (e Envelope) DecodeServerToClient() (any, error) {
 		target = new(MessageStreamEndPayload)
 	case ClientConversationSyncResult:
 		target = new(ConversationSyncResultPayload)
+	case ClientConversationUpdated:
+		target = new(ConversationUpdatedPayload)
 	case ClientConversationReadUpdated:
 		target = new(ConversationReadUpdatedPayload)
 	case ClientTypingUpdated:
@@ -1084,10 +1324,12 @@ const (
 	ClientError                   = "error"
 	ClientMessageAck              = "message.ack"
 	ClientMessageCreated          = "message.created"
+	ClientMessageUpdated          = "message.updated"
 	ClientMessageStreamStart      = "message.stream.start"
 	ClientMessageStreamDelta      = "message.stream.delta"
 	ClientMessageStreamEnd        = "message.stream.end"
 	ClientConversationSyncResult  = "conversation.sync.result"
+	ClientConversationUpdated     = "conversation.updated"
 	ClientConversationReadUpdated = "conversation.read.updated"
 	ClientTypingUpdated           = "typing.updated"
 	ClientPresenceUpdated         = "presence.updated"

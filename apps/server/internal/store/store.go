@@ -18,13 +18,16 @@ type Store struct {
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 var (
-	ErrNotFound  = errors.New("not found")
-	ErrConflict  = errors.New("conflict")
-	ErrForbidden = errors.New("forbidden")
-	ErrInvalid   = errors.New("invalid input")
-	ErrInvite    = errors.New("invalid or exhausted invite")
-	ErrSession   = errors.New("invalid session")
-	ErrSuspended = errors.New("account suspended")
+	ErrNotFound      = errors.New("not found")
+	ErrConflict      = errors.New("conflict")
+	ErrForbidden     = errors.New("forbidden")
+	ErrInvalid       = errors.New("invalid input")
+	ErrInvite        = errors.New("invalid or exhausted invite")
+	ErrSession       = errors.New("invalid session")
+	ErrSuspended     = errors.New("account suspended")
+	ErrBlocked       = fmt.Errorf("direct messages blocked: %w", ErrForbidden)
+	ErrDisbanded     = fmt.Errorf("conversation disbanded: %w", ErrConflict)
+	ErrRecallExpired = fmt.Errorf("recall window expired: %w", ErrConflict)
 )
 
 // Keep database diagnostics out of the wire error. Only expected constraints
@@ -59,7 +62,7 @@ func one[T any](ctx context.Context, q queryer, sql string, args ...any) (T, err
 		var zero T
 		return zero, dbError("query record", err)
 	}
-	v, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[T])
+	v, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByNameLax[T])
 	return v, dbError("read record", err)
 }
 
@@ -68,7 +71,7 @@ func list[T any](ctx context.Context, q queryer, sql string, args ...any) ([]T, 
 	if err != nil {
 		return nil, dbError("query records", err)
 	}
-	result, err := pgx.CollectRows(rows, pgx.RowToStructByName[T])
+	result, err := pgx.CollectRows(rows, pgx.RowToStructByNameLax[T])
 	return result, dbError("read records", err)
 }
 

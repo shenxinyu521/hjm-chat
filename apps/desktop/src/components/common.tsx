@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode 
 import {
   AlertCircle, Check, Copy, LoaderCircle, Megaphone, type LucideIcon,
 } from "lucide-react";
-import { errorText } from "../api/httpClient";
+import { errorText, resolveMediaUrl } from "../api/httpClient";
 import type { Profile } from "./directory";
 
 export function Icon({ icon: Glyph, size = 16, className }: {
@@ -51,7 +51,7 @@ export function Avatar({ person, size = "normal", presence = true }: {
   person: Profile; size?: "small" | "normal" | "large"; presence?: boolean;
 }) {
   const [broken, setBroken] = useState("");
-  const image = person.avatar;
+  const image = person.avatar ? resolveMediaUrl(person.avatar) : "";
   const tone = person.kind === "human" ? toneIndex(person.id || person.name) : undefined;
   return (
     <span className="avatar" data-kind={person.kind} data-size={size} data-tone={tone} aria-hidden="true">
@@ -62,6 +62,40 @@ export function Avatar({ person, size = "normal", presence = true }: {
           : <span className={person.kind === "agent" ? "avatar-mono" : ""}>{monogram(person)}</span>}
       {presence && person.online !== undefined && <i className="presence" data-online={person.online} />}
     </span>
+  );
+}
+
+export function IdPill({ label, value, copyable = true }: { label: string; value: string; copyable?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // Clipboard may be restricted in non-HTTPS contexts.
+    }
+  }
+
+  if (!copyable) {
+    return (
+      <span className="id-pill">
+        <span className="id-pill-label">{label}</span>
+        <span className="id-pill-value">{value}</span>
+      </span>
+    );
+  }
+  return (
+    <button type="button" className="id-pill interactive" onClick={copy} title={`复制 ${label} ${value}`}>
+      <span className="id-pill-label">{label}</span>
+      <span className="id-pill-value">{value}</span>
+      <Icon icon={copied ? Check : Copy} size={12} className={copied ? "success" : ""} />
+    </button>
   );
 }
 

@@ -116,6 +116,14 @@ mod tests {
             ] {
                 assert!(connect.split_whitespace().any(|token| token == source));
             }
+            let img = policy
+                .split(';')
+                .find_map(|directive| directive.trim().strip_prefix("img-src "))
+                .unwrap();
+            assert!(!img.contains('*'));
+            for source in ["blob:", "http://localhost:8080", "http://127.0.0.1:8080"] {
+                assert!(img.split_whitespace().any(|token| token == source));
+            }
         }
     }
 

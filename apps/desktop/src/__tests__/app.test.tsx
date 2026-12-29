@@ -77,7 +77,7 @@ describe("startup shell", () => {
     vi.stubGlobal("fetch", fetch);
     render(<App />);
     expect(screen.getByRole("heading", { name: "登录 HJM·CHAT" })).toBeVisible();
-    expect(screen.getByLabelText("用户名或邮箱")).toBeVisible();
+    expect(screen.getByLabelText("HJM 号或邮箱")).toBeVisible();
     expect(screen.getByLabelText("密码")).toHaveAttribute("type", "password");
     expect(document.querySelector("[data-runtime='web'] [data-tauri-drag-region]")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("尚未检测");
@@ -203,7 +203,7 @@ describe("health probe", () => {
 
 const session: AuthResponse = {
   user: {
-    id: "00000000-0000-4000-8000-000000000001", username: "chat_test", email: "user@example.invalid",
+    id: "00000000-0000-4000-8000-000000000001", chat_no: "100001", username: "chat_test", email: "user@example.invalid",
     display_name: "Test", avatar_url: "", role: "member", status: "active",
     created_at: "2026-12-29T14:50:00Z", updated_at: "2026-12-29T14:50:00Z",
   },
@@ -225,6 +225,7 @@ describe("account and workspace", () => {
       if (url.endsWith("friends")) return Response.json({ friends: [] });
       if (url.endsWith("requests")) return Response.json({ requests: [] });
       if (url.endsWith("agents")) return Response.json({ agents: [] });
+      if (url.endsWith("sessions")) return Response.json({ sessions: [] });
       if (url.includes("messages")) return Response.json({ messages: [], has_more: false });
       if (url.endsWith("logout")) return Response.json({ ok: true });
       throw new Error("Unexpected URL " + url);
@@ -234,18 +235,21 @@ describe("account and workspace", () => {
     await user.click(screen.getByText("注册账号"));
     expect(screen.queryByPlaceholderText("输入邀请码")).toBeNull();
     await user.click(screen.getByText("使用邀请码"));
-    await user.type(screen.getByLabelText("用户名"), session.user.username);
-    await user.type(screen.getByLabelText("显示名称"), session.user.display_name);
+    await user.type(screen.getByLabelText("昵称"), session.user.display_name);
     await user.type(screen.getByLabelText("邮箱"), session.user.email);
     await user.type(screen.getByLabelText("密码"), "my-example");
     await user.type(screen.getByLabelText("邀请码"), "INV-01");
-    await user.click(screen.getByRole("button", { name: "注册并登录" }));
+    await user.click(screen.getByRole("button", { name: "注册并领取 HJM 号" }));
+    expect(await screen.findByRole("dialog", { name: "你的专属 HJM 号" })).toBeVisible();
+    expect(screen.getByLabelText("你的 HJM 号 " + session.user.chat_no)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "开始聊天" }));
     await screen.findByText("还没有消息");
     expect(fetch).toHaveBeenCalledWith("/api/v1/auth/register",
       expect.objectContaining({ body: expect.stringContaining('"invite_code":"INV-01"') }));
     expect(JSON.parse(localStorage.getItem("hjm-chat.session") ?? "null")).toEqual(session);
     for (const id of ["sidebar", "main", "inspector"]) expect(document.getElementById(id)).toBeVisible();
     expect(screen.queryByRole("button", { name: "治理后台" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Agent 中心" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "设置" }));
     expect(screen.getByText("GET /api/v1/healthz")).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Dark" }));
