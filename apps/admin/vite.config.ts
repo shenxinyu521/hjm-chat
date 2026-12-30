@@ -7,6 +7,7 @@ const proxy = { "/api": "http://127.0.0.1:8080" };
 const nodeMajor = Number.parseInt(process.versions.node, 10);
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || "/",
   plugins: [react(), tailwindcss()],
   // A filtered production build must work without a prebuilt protocol/dist.
   resolve: {

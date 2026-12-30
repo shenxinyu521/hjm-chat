@@ -2,7 +2,7 @@ import {
   ClientToServerFrameSchema, ServerToClientFrameSchema,
   type ClientToServerFrame, type ServerToClientFrame,
 } from "@hjm/protocol";
-import { isTauri } from "../lib/platform";
+import { getServerEndpoints, isTauri } from "../lib/platform";
 
 export type ConnectionStatus = "connected" | "connecting" | "reconnecting" | "offline";
 type Outgoing = { [F in ClientToServerFrame as F["type"]]: Omit<F, "ts"> }[ClientToServerFrame["type"]];
@@ -15,8 +15,7 @@ interface Handlers {
   onResume(): void;
 }
 
-function endpoint() {
-  if (isTauri()) return "ws://127.0.0.1:8080/ws/client";
+function webEndpoint() {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   return protocol + "//" + location.host + "/ws/client";
 }
@@ -102,9 +101,23 @@ export class WsClient {
   private open() {
     if (!this.active || !this.handlers.token() || !navigator.onLine) return this.offline();
     this.handlers.onStatus(this.attempts ? "reconnecting" : "connecting");
+    if (isTauri()) {
+      const generation = this.generation;
+      void getServerEndpoints().then(({ wsBaseUrl }) => {
+        if (!this.active || generation !== this.generation || !this.handlers.token() || !navigator.onLine) return;
+        this.connectUrl(wsBaseUrl + "/ws/client");
+      }).catch(() => {
+        if (this.active && generation === this.generation) this.retry();
+      });
+      return;
+    }
+    this.connectUrl(webEndpoint());
+  }
+
+  private connectUrl(url: string) {
     let socket: WebSocket;
     try {
-      socket = new WebSocket(endpoint());
+      socket = new WebSocket(url);
     } catch {
       return this.retry();
     }

@@ -384,29 +384,32 @@ describe("client websocket", () => {
     expect(events.onResume).toHaveBeenCalledOnce();
   });
 
-  it("connects to native loopback, caps exponential backoff, and cancels timers offline or after logout", () => {
+  it("connects to native cloud endpoint, caps exponential backoff, and cancels timers offline or after logout", async () => {
     vi.stubGlobal("isTauri", true);
     const events = handlers();
     client = new WsClient(events);
     client.connect();
-    expect(TestSocket.connections[0]?.url).toBe("ws://127.0.0.1:8080/ws/client");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.connections[0]?.url).toBe("wss://chat.sunwell.best/ws/client");
     for (const ms of [1000, 2000, 4000, 8000, 15000, 15000]) {
       const count = TestSocket.connections.length;
       TestSocket.connections.at(-1)?.onclose?.({ code: 1006 });
-      vi.advanceTimersByTime(ms - 1);
+      await vi.advanceTimersByTimeAsync(ms - 1);
       expect(TestSocket.connections).toHaveLength(count);
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
       expect(TestSocket.connections).toHaveLength(count + 1);
     }
     window.dispatchEvent(new Event("offline"));
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(events.onStatus).toHaveBeenLastCalledWith("offline");
     expect(TestSocket.connections).toHaveLength(7);
     window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
     expect(TestSocket.connections).toHaveLength(8);
     client.disconnect();
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
     expect(TestSocket.connections).toHaveLength(8);
   });
 });

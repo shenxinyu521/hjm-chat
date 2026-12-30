@@ -68,14 +68,26 @@ async function enableNativeSidebar(): Promise<void> {
 
 void enableNativeSidebar().catch(() => console.warn("Unable to enable native sidebar transparency"));
 
+const defaultNativeEndpoints = {
+  apiBaseUrl: "https://chat.sunwell.best",
+  wsBaseUrl: "wss://chat.sunwell.best",
+};
+let cachedNativeApiBaseUrl = defaultNativeEndpoints.apiBaseUrl;
+
+export function getCachedNativeApiBaseUrl(): string {
+  return cachedNativeApiBaseUrl;
+}
+
 export async function getServerEndpoints(): Promise<{ apiBaseUrl: string; wsBaseUrl: string }> {
   if (isTauri()) {
     const config = await invokeSafely("get_runtime_config");
     if (typeof config?.api_base_url === "string" && typeof config.ws_base_url === "string") {
+      cachedNativeApiBaseUrl = config.api_base_url;
       return { apiBaseUrl: config.api_base_url, wsBaseUrl: config.ws_base_url };
     }
     // A packaged WebView has a custom origin, so the Web proxy cannot be used.
-    return { apiBaseUrl: "http://127.0.0.1:8080", wsBaseUrl: "ws://127.0.0.1:8080" };
+    cachedNativeApiBaseUrl = defaultNativeEndpoints.apiBaseUrl;
+    return { ...defaultNativeEndpoints };
   }
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   return { apiBaseUrl: "", wsBaseUrl: /^https?:\/\//.test(origin) ? origin.replace(/^http/, "ws") : "" };

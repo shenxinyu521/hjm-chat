@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::Url;
 
-const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8080";
+const DEFAULT_SERVER_URL: &str = "https://chat.sunwell.best";
 
 #[derive(Debug, Serialize)]
 pub(super) struct RuntimeConfig {
@@ -56,7 +56,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_to_loopback_for_missing_or_invalid_server_urls() {
+    fn defaults_to_cloud_origin_for_missing_or_invalid_server_urls() {
         for value in [
             None,
             Some(""),
@@ -73,8 +73,8 @@ mod tests {
             Some("http://example.org/#fragment"),
         ] {
             let config = runtime_config(value);
-            assert_eq!(config.api_base_url, "http://127.0.0.1:8080");
-            assert_eq!(config.ws_base_url, "ws://127.0.0.1:8080");
+            assert_eq!(config.api_base_url, "https://chat.sunwell.best");
+            assert_eq!(config.ws_base_url, "wss://chat.sunwell.best");
         }
     }
 

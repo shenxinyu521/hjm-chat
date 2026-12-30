@@ -188,7 +188,7 @@ describe("health probe", () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it("targets the loopback server directly in the native shell", async () => {
+  it("targets the configured cloud server directly in the native shell", async () => {
     vi.stubGlobal("isTauri", true);
     const fetch = vi.fn().mockResolvedValue(healthy());
     vi.stubGlobal("fetch", fetch);
@@ -196,7 +196,7 @@ describe("health probe", () => {
     expect(document.querySelector("[data-runtime='tauri'] .titlebar")).toBeInTheDocument();
     fireEvent.click(button());
     await screen.findByText("服务与数据库正常");
-    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8080/api/v1/healthz", expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith("https://chat.sunwell.best/api/v1/healthz", expect.any(Object));
     await waitFor(() => expect(nativeSetTitle).toHaveBeenCalledWith("HJM·CHAT"));
   });
 });

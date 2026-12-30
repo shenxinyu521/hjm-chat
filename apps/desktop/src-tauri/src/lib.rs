@@ -135,6 +135,8 @@ mod tests {
                 .unwrap();
             assert!(!connect.contains('*'));
             for source in [
+                "https://chat.sunwell.best",
+                "wss://chat.sunwell.best",
                 "http://localhost:8080",
                 "http://127.0.0.1:8080",
                 "ws://localhost:8080",
@@ -147,7 +149,12 @@ mod tests {
                 .find_map(|directive| directive.trim().strip_prefix("img-src "))
                 .unwrap();
             assert!(!img.contains('*'));
-            for source in ["blob:", "http://localhost:8080", "http://127.0.0.1:8080"] {
+            for source in [
+                "blob:",
+                "https://chat.sunwell.best",
+                "http://localhost:8080",
+                "http://127.0.0.1:8080",
+            ] {
                 assert!(img.split_whitespace().any(|token| token == source));
             }
         }

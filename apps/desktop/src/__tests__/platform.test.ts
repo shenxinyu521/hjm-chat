@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  deleteSecret, focusMainWindow, getAppMeta, getServerEndpoints, notifyMessage, notifyUser,
+  deleteSecret, focusMainWindow, getAppMeta, getCachedNativeApiBaseUrl, getServerEndpoints, notifyMessage, notifyUser,
   onNativeAction, readSecret, readThemePreference, requestNotificationPermission,
   saveThemePreference, setDockBadge, syncNativeWindowTheme, writeSecret,
 } from "../lib/platform";
@@ -195,6 +195,7 @@ describe("Tauri platform", () => {
       apiBaseUrl: "https://chat.example.org/team",
       wsBaseUrl: "wss://chat.example.org/team",
     });
+    expect(getCachedNativeApiBaseUrl()).toBe("https://chat.example.org/team");
     expect(invoke.mock.calls).toEqual([["get_app_meta"], ["get_runtime_config"]]);
   });
 
@@ -258,8 +259,8 @@ describe("Tauri platform", () => {
     invoke.mockRejectedValue(new Error("IPC failure with sensitive data"));
     await expect(getAppMeta()).resolves.toEqual({ version: "1.0.0", platform: "web" });
     await expect(getServerEndpoints()).resolves.toEqual({
-      apiBaseUrl: "http://127.0.0.1:8080",
-      wsBaseUrl: "ws://127.0.0.1:8080",
+      apiBaseUrl: "https://chat.sunwell.best",
+      wsBaseUrl: "wss://chat.sunwell.best",
     });
     await expect(syncNativeWindowTheme("system")).resolves.toBeUndefined();
     await expect(setDockBadge(42)).resolves.toBeUndefined();
@@ -276,8 +277,9 @@ describe("Tauri platform", () => {
     invoke.mockResolvedValue({ version: 1, api_base_url: null });
     expect(await getAppMeta()).toEqual({ version: "1.0.0", platform: "web" });
     expect(await getServerEndpoints()).toEqual({
-      apiBaseUrl: "http://127.0.0.1:8080", wsBaseUrl: "ws://127.0.0.1:8080",
+      apiBaseUrl: "https://chat.sunwell.best", wsBaseUrl: "wss://chat.sunwell.best",
     });
+    expect(getCachedNativeApiBaseUrl()).toBe("https://chat.sunwell.best");
     expect(await readSecret(key)).toBeNull();
   });
 });

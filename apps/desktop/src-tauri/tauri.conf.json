@@ -24,8 +24,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://localhost:8080 http://127.0.0.1:8080; connect-src 'self' ipc: http://ipc.localhost http://localhost:8080 http://127.0.0.1:8080 ws://localhost:8080 ws://127.0.0.1:8080",
-      "devCsp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://localhost:8080 http://127.0.0.1:8080; connect-src 'self' ipc: http://ipc.localhost http://localhost:8080 http://127.0.0.1:8080 ws://localhost:8080 ws://127.0.0.1:8080 ws://127.0.0.1:1420"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://chat.sunwell.best http://localhost:8080 http://127.0.0.1:8080; connect-src 'self' ipc: http://ipc.localhost https://chat.sunwell.best wss://chat.sunwell.best http://localhost:8080 http://127.0.0.1:8080 ws://localhost:8080 ws://127.0.0.1:8080",
+      "devCsp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://chat.sunwell.best http://localhost:8080 http://127.0.0.1:8080; connect-src 'self' ipc: http://ipc.localhost https://chat.sunwell.best wss://chat.sunwell.best http://localhost:8080 http://127.0.0.1:8080 ws://localhost:8080 ws://127.0.0.1:8080 ws://127.0.0.1:1420"
     }
   },
   "bundle": {

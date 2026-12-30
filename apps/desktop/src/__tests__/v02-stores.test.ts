@@ -95,7 +95,7 @@ describe("attachment transport", () => {
     fetcher.mockResolvedValueOnce(success());
     await api.uploadAttachment({ file: new Blob(["abc"]), filename: "头像.png", kind: "avatar" });
     const [url, options] = fetcher.mock.calls[0]!;
-    expect(url).toBe("http://127.0.0.1:8080/api/v1/attachments");
+    expect(url).toBe("https://chat.sunwell.best/api/v1/attachments");
     const form = options.body as FormData;
     expect(form.get("file")).toMatchObject({ name: "头像.png", size: 3 });
     expect(form.get("kind")).toBe("avatar");
@@ -164,7 +164,7 @@ describe("attachment transport", () => {
   it("preserves signed paths in Web and absolute HTTP(S) URLs in both environments", () => {
     for (const native of [false, true]) {
       vi.stubGlobal("isTauri", native);
-      expect(resolveMediaUrl(attachment.url)).toBe((native ? "http://127.0.0.1:8080" : "") + attachment.url);
+      expect(resolveMediaUrl(attachment.url)).toBe((native ? "https://chat.sunwell.best" : "") + attachment.url);
       for (const url of ["https://cdn.example.org/image.png", "http://cdn.example.org/image.png"]) {
         expect(resolveMediaUrl(url)).toBe(url);
       }

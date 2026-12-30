@@ -57,13 +57,13 @@ if [[ -n ${HJM_SERVER_URL:-} ]]; then
   node -e '
     const url = URL.parse(process.env.HJM_SERVER_URL);
     if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-      console.warn("HJM_SERVER_URL 无效，使用回环后端 http://127.0.0.1:8080");
+      console.warn("HJM_SERVER_URL 无效，运行时默认连接 https://chat.sunwell.best");
     } else {
       console.log("HJM_SERVER_URL 指定的自定义后端源 " + url.origin);
-      console.warn("仅原生配置桥在运行时读取该变量。打包不会改写 HTTP/WS 的 127.0.0.1:8080 地址或 CSP。");
+      console.warn("提示：HJM_SERVER_URL 在客户端运行时读取；如非 chat.sunwell.best 或回环地址，请确认 tauri.conf.json CSP 已放行。");
     }'
 else
-  echo "默认回环后端 http://127.0.0.1:8080"
+  echo "默认云端后端 https://chat.sunwell.best"
 fi
 
 # Sign the app before it enters the DMG. '-' selects local ad-hoc signing.

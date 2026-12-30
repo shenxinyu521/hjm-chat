@@ -1,7 +1,7 @@
 import {
   APIErrorSchema, restOperations, type Attachment, type AttachmentKind, type AuthResponse, type ErrorDetail,
 } from "@hjm/protocol";
-import { isTauri } from "../lib/platform";
+import { getCachedNativeApiBaseUrl, getServerEndpoints, isTauri } from "../lib/platform";
 
 type Operations = typeof restOperations;
 type Operation = {
@@ -15,16 +15,11 @@ type ResponseOperation = Operation | "uploadAttachment";
 type Output<K extends ResponseOperation> = Parsed<Operations[K]["response"]>;
 
 const publicOperations = new Set<ResponseOperation>(["healthz", "login", "register", "logout", "refresh"]);
-const nativeOrigin = "http://127.0.0.1:8080";
-
-function apiUrl(path: string) {
-  return isTauri() ? nativeOrigin + path : path;
-}
 
 export function resolveMediaUrl(url: string): string {
   // Keep the original path and query intact for signed attachment URLs.
   if (!url || url !== url.trim() || /[\\\t\r\n]/.test(url) || url.startsWith("//")) return "";
-  if (url.startsWith("/")) return apiUrl(url);
+  if (url.startsWith("/")) return isTauri() ? getCachedNativeApiBaseUrl() + url : url;
   if (/^[^/?#]*:/.test(url) && !/^https?:\/\//i.test(url)) return "";
   return url;
 }
@@ -168,10 +163,10 @@ export class HttpClient {
     name: K, path: string, body?: string | FormData, signal?: AbortSignal,
   ): Promise<Output<K>> {
     const op = restOperations[name];
-    const url = apiUrl(path);
     const authenticated = !publicOperations.has(name);
     const session = authenticated ? this.sessions.read() : null;
     if (authenticated && !session) throw new ApiError("请先登录", 401);
+    const url = isTauri() ? (await getServerEndpoints()).apiBaseUrl + path : path;
 
     const run = async (token?: string, retry = true): Promise<Output<K>> => {
       const headers = new Headers({ Accept: "application/json" });

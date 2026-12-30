@@ -119,7 +119,7 @@ export TEST_DATABASE_URL="postgres://nice@localhost:5432/hjm_chat_test?sslmode=d
 
 已单独完成测试时可加 `--skip-tests`，仅需应用时加 `--no-dmg`。后者不更新旧镜像和校验清单。打包默认使用非交互模式，未指定 `APPLE_SIGNING_IDENTITY` 时 Tauri 用 `-` 对应用做 ad-hoc 签名，仅供本机验证。该模式下跳过公证的提示符合预期。签名校验失败时停止发布。
 
-**后端地址**　[原生配置桥](../apps/desktop/src-tauri/src/runtime_config.rs)在运行时读取 `HJM_SERVER_URL`，打包时只提示后端源，不内嵌地址。当前 [HTTP](../apps/desktop/src/api/httpClient.ts) 和 [WebSocket](../apps/desktop/src/api/wsClient.ts) 仍固定访问 `127.0.0.1:8080`，CSP 也仅放行回环业务源。可在本机运行后端或受控的回环代理。需要直连远端时，先接通两个传输层并逐一审核 HTTPS、WSS 和图片来源，再重新构建验收，禁止使用通配符。
+**后端地址**　[原生配置桥](../apps/desktop/src-tauri/src/runtime_config.rs)、[HTTP 客户端](../apps/desktop/src/api/httpClient.ts) 和 [WebSocket 客户端](../apps/desktop/src/api/wsClient.ts) 在原生桌面端默认直连云端 `https://chat.sunwell.best` / `wss://chat.sunwell.best`（并在 `tauri.conf.json` CSP 中精准放行该来源与回环开发地址，无通配符）。本地调试时可在启动客户端前设置 `HJM_SERVER_URL=http://127.0.0.1:8080` 临时切回本机后端。双机 Docker Compose 一键部署流程见 [`deploy/README.md`](../deploy/README.md)。
 
 产物位于 `apps/desktop/src-tauri/target/release/bundle/`。脚本检查版本、标识、最低系统、类别、合并后的权限说明、可执行文件架构和签名，随后验证 DMG 并生成相对文件名的 SHA-256 清单。以下命令以 Apple Silicon 为例。
 
