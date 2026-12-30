@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::Theme;
 
+mod native_ui;
 mod runtime_config;
 mod secure_store;
 
@@ -46,6 +47,12 @@ pub fn run() {
         use tauri::Manager;
         use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
 
+        if let Err(error) = native_ui::install_menu(app) {
+            eprintln!("Warning: could not install the application menu: {error}");
+        }
+        if let Err(error) = native_ui::install_tray(app) {
+            eprintln!("Warning: could not install the tray icon: {error}");
+        }
         let Some(window) = app.get_webview_window("main") else {
             eprintln!("Warning: main window unavailable for vibrancy");
             return Ok(());
@@ -55,17 +62,23 @@ pub fn run() {
         }
         Ok(())
     });
-    builder
+    let app = builder
         .invoke_handler(tauri::generate_handler![
             get_app_meta,
             set_window_theme,
+            native_ui::set_dock_badge,
+            native_ui::focus_main_window,
             runtime_config::get_runtime_config,
             secure_store::secure_store_get,
             secure_store::secure_store_set,
             secure_store::secure_store_delete,
         ])
-        .run(app_context())
-        .expect("failed to run HJM·CHAT");
+        .build(app_context())
+        .expect("failed to build HJM·CHAT");
+    #[cfg(target_os = "macos")]
+    native_ui::run(app);
+    #[cfg(not(target_os = "macos"))]
+    app.run(|_, _| {});
 }
 
 #[cfg(test)]
@@ -151,6 +164,10 @@ mod tests {
             "get_app_meta",
             "get_runtime_config",
             "set_window_theme",
+            "set_dock_badge",
+            "focus_main_window",
+            "plugin:event|listen",
+            "plugin:event|unlisten",
             "secure_store_get",
             "secure_store_set",
             "secure_store_delete",
@@ -162,6 +179,23 @@ mod tests {
             assert!(allowed("main", &Origin::Local), "{command}");
             assert!(!allowed("other", &Origin::Local), "{command}");
             assert!(!allowed("main", &remote), "{command}");
+            assert!(!allowed("other", &remote), "{command}");
+        }
+        // Only Rust dispatches actions and controls the window through this bridge.
+        for command in [
+            "plugin:event|emit",
+            "plugin:event|emit_to",
+            "plugin:window|set_badge_label",
+            "plugin:window|set_badge_count",
+            "plugin:window|show",
+            "plugin:window|unminimize",
+            "plugin:window|set_focus",
+        ] {
+            assert!(
+                acl.resolve_access(command, "main", "main", &Origin::Local)
+                    .is_none(),
+                "{command}"
+            );
         }
     }
 }

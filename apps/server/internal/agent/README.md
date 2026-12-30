@@ -37,7 +37,7 @@ router := httpapi.NewRouter(httpapi.RouterOptions{
 
 ```sh
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
-export TEST_DATABASE_URL="postgres://shenxinyu@localhost:5432/hjm_chat_test?sslmode=disable"
+export TEST_DATABASE_URL="postgres://nice@localhost:5432/hjm_chat_test?sslmode=disable"
 (cd apps/server && go vet ./internal/agent/... && go test -count=1 -race -v ./internal/agent/...)
 (cd apps/server && go test -count=1 -race -tags=hap_e2e -v ./internal/agent/... -run '^TestDemoAgentsWithNode$')
 ```
@@ -46,6 +46,6 @@ Track A 的路由和 IM 服务就绪后，还可以在同一个临时服务器�
 
 ```sh
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
-export TEST_DATABASE_URL="postgres://shenxinyu@localhost:5432/hjm_chat_test?sslmode=disable"
+export TEST_DATABASE_URL="postgres://nice@localhost:5432/hjm_chat_test?sslmode=disable"
 (cd apps/server && go test -count=1 -race -tags=hap_stage2 -v ./internal/agent/... -run '^TestStage2Binding$')
 ```

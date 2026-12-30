@@ -340,6 +340,28 @@
         "updated_at": { "type": "string", "format": "date-time" }
       }
     },
+    "MessageSearchHit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "message_id",
+        "conversation_id",
+        "seq",
+        "sender_kind",
+        "sender_id",
+        "plain_text",
+        "created_at"
+      ],
+      "properties": {
+        "message_id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "sender_kind": { "$ref": "#/$defs/SenderKind" },
+        "sender_id": { "type": [ "string", "null" ], "format": "uuid" },
+        "plain_text": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
     "Attachment": {
       "type": "object",
       "additionalProperties": false,

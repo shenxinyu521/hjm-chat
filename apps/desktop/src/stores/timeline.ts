@@ -26,6 +26,10 @@ export function latestSeq(messages: ChatMessage[]) {
   return 0;
 }
 
+export function hasMessageSeq(messages: ChatMessage[], seq: number): boolean {
+  return seq > 0 && messages.some((message) => message.seq === seq);
+}
+
 // Live events may arrive for a conversation before its first history page.
 // Page from the start of the contiguous tail, not an isolated, older event.
 export function historyCursor(messages: ChatMessage[]) {
@@ -75,6 +79,11 @@ export function readSeq(conversation: Conversation, userId: string) {
 
 export function unread(conversation: Conversation, userId: string) {
   return Math.max(0, conversation.last_seq - readSeq(conversation, userId));
+}
+
+export function totalUnread(conversations: Conversation[], userId: string, includeMuted = false): number {
+  return conversations.reduce((total, item) =>
+    total + (includeMuted || !isMuted(item, userId) ? unread(item, userId) : 0), 0);
 }
 
 export function rowKey(message: ChatMessage) {

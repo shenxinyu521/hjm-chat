@@ -93,7 +93,7 @@ func uploadDir(raw string) (string, error) {
 // TestDatabaseURL is deliberately independent of DATABASE_URL. Parse with the
 // same driver as Open so that query overrides cannot change the guarded name.
 func TestDatabaseURL() (string, error) {
-	dsn := env("TEST_DATABASE_URL", "postgres://shenxinyu@localhost:5432/hjm_chat_test?sslmode=disable")
+	dsn := env("TEST_DATABASE_URL", "postgres://nice@localhost:5432/hjm_chat_test?sslmode=disable")
 	database, err := databaseName(dsn)
 	if err != nil || !strings.HasSuffix(database, "_test") {
 		return "", fmt.Errorf("TEST_DATABASE_URL must explicitly target a dedicated *_test PostgreSQL database")

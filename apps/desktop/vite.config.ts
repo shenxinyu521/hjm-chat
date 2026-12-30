@@ -7,6 +7,8 @@ const proxy = {
   "/ws": { target: "ws://127.0.0.1:8080", ws: true },
 };
 
+const nodeMajor = Number.parseInt(process.versions.node, 10);
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
@@ -23,5 +25,6 @@ export default defineConfig({
     setupFiles: ["./src/__tests__/setup.ts"],
     restoreMocks: true,
     unstubGlobals: true,
+    ...(nodeMajor >= 25 ? { execArgv: ["--no-experimental-webstorage"] } : {}),
   },
 });

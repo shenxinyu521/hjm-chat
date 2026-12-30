@@ -178,6 +178,8 @@ func TestIMRESTContracts(t *testing.T) {
             "url":"/api/v1/attachments/00000000-0000-4000-8000-000000000007","created_at":"2026-12-29T14:50:00Z"}}`,
 			`{"attachment":{"storage_key":"private"}}`},
 		{new(DownloadAttachmentQuery), `{"exp":1800000000,"sig":"example","download":false}`, `{"download":1}`},
+		{new(SearchMessagesQuery), `{"q":"周会","conversation_id":"00000000-0000-4000-8000-000000000001","limit":20,"offset":0}`, `{"q":123}`},
+		{new(SearchMessagesResponse), `{"hits":[{"message_id":"00000000-0000-4000-8000-000000000003","conversation_id":"00000000-0000-4000-8000-000000000002","seq":1,"sender_kind":"human","sender_id":"00000000-0000-4000-8000-000000000001","plain_text":"周会纪要","created_at":"2026-12-29T14:50:00Z"}],"total":1,"has_more":false}`, `{"hits":[{"extra":1}],"total":1,"has_more":false}`},
 	} {
 		t.Run(reflect.TypeOf(tc.dto).Elem().Name(), func(t *testing.T) {
 			if err := decodeStrict([]byte(tc.valid), tc.dto); err != nil {

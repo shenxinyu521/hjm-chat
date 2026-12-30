@@ -1,8 +1,8 @@
 openapi: "3.1.0"
 info:
   title: HJM·CHAT REST
-  version: "0.2.0"
-  description: Includes v0.2 IM operations frozen for Stage 1 implementation. Admin operations require owner or admin and are audited.
+  version: "0.3.0"
+  description: Includes v0.2 IM operations and v0.3 global message search frozen for Stage 1 implementation. Admin operations require owner or admin and are audited.
 security: [{ bearerAuth: [] }]
 paths:
   /api/v1/healthz:
@@ -668,6 +668,24 @@ paths:
               schema: { $ref: "#/components/schemas/MessageResponse" }
         '401': { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/messages/search:
+    get:
+      operationId: searchMessages
+      tags: [conversations]
+      summary: Search non-recalled messages across conversations the current user belongs to
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: conversation_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 9007199254740991 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchMessagesResponse" }
+        '401': { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/attachments:
     post:
       operationId: uploadAttachment
@@ -1073,6 +1091,7 @@ components:
     ReactionGroup: { $ref: "./entities.schema.json#/$defs/ReactionGroup" }
     ReplyPreview: { $ref: "./entities.schema.json#/$defs/ReplyPreview" }
     Message: { $ref: "./entities.schema.json#/$defs/Message" }
+    MessageSearchHit: { $ref: "./entities.schema.json#/$defs/MessageSearchHit" }
     Attachment: { $ref: "./entities.schema.json#/$defs/Attachment" }
     Approval: { $ref: "./entities.schema.json#/$defs/Approval" }
     AgentApproval: { $ref: "./entities.schema.json#/$defs/AgentApproval" }
@@ -1315,6 +1334,14 @@ components:
       required: [message]
       properties:
         message: { $ref: "#/components/schemas/Message" }
+    SearchMessagesResponse:
+      type: object
+      additionalProperties: false
+      required: [hits, total, has_more]
+      properties:
+        hits: { type: array, items: { $ref: "#/components/schemas/MessageSearchHit" } }
+        total: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        has_more: { type: boolean }
     AttachmentResponse:
       type: object
       additionalProperties: false

@@ -64,7 +64,7 @@ pnpm --filter @hjm/demo-agents start:llm
 
 ```zsh
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
-export TEST_DATABASE_URL="postgres://shenxinyu@localhost:5432/hjm_chat_test?sslmode=disable"
+export TEST_DATABASE_URL="postgres://nice@localhost:5432/hjm_chat_test?sslmode=disable"
 pnpm --filter @hjm/demo-agents test
 (cd apps/server && go test -count=1 -race -tags=hap_e2e -v ./internal/agent/...)
 ```

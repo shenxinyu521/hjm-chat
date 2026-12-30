@@ -364,6 +364,17 @@ export const MessageSchema = z.strictObject({
 ));
 export type Message = z.infer<typeof MessageSchema>;
 
+export const MessageSearchHitSchema = z.strictObject({
+  message_id: z.guid(),
+  conversation_id: z.guid(),
+  seq: z.int().min(1).max(9007199254740991),
+  sender_kind: SenderKindSchema,
+  sender_id: z.guid().nullable(),
+  plain_text: z.string(),
+  created_at: timestamp,
+});
+export type MessageSearchHit = z.infer<typeof MessageSearchHitSchema>;
+
 export const AttachmentSchema = z.strictObject({
   id: z.guid(),
   uploader_id: z.guid(),
@@ -876,6 +887,13 @@ export const MessageResponseSchema = z.strictObject({
 });
 export type MessageResponse = z.infer<typeof MessageResponseSchema>;
 
+export const SearchMessagesResponseSchema = z.strictObject({
+  hits: z.array(MessageSearchHitSchema),
+  total: z.int().min(0).max(9007199254740991),
+  has_more: z.boolean(),
+});
+export type SearchMessagesResponse = z.infer<typeof SearchMessagesResponseSchema>;
+
 export const AttachmentResponseSchema = z.strictObject({
   attachment: AttachmentSchema,
 });
@@ -1117,6 +1135,14 @@ export const ToggleReactionParamsSchema = z.strictObject({
   messageId: z.guid(),
 });
 export type ToggleReactionParams = z.infer<typeof ToggleReactionParamsSchema>;
+
+export const SearchMessagesQuerySchema = z.strictObject({
+  q: z.string().min(1),
+  conversation_id: z.guid().optional(),
+  limit: z.int().min(1).max(50).optional(),
+  offset: z.int().min(0).max(9007199254740991).optional(),
+});
+export type SearchMessagesQuery = z.infer<typeof SearchMessagesQuerySchema>;
 
 export const DownloadAttachmentParamsSchema = z.strictObject({
   id: z.guid(),
@@ -1393,6 +1419,11 @@ export const restOperations = {
     path: ToggleReactionParamsSchema,
     body: ToggleReactionRequestSchema,
     response: MessageResponseSchema,
+  },
+  searchMessages: {
+    method: "GET", url: "/api/v1/messages/search", status: 200,
+    query: SearchMessagesQuerySchema,
+    response: SearchMessagesResponseSchema,
   },
   uploadAttachment: {
     method: "POST", url: "/api/v1/attachments", status: 201,

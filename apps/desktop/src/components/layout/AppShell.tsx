@@ -1,11 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   ChevronRight, Cpu, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   RefreshCw, UserRoundPlus, UsersRound, WifiOff, X,
 } from "lucide-react";
 import type { Conversation, User } from "@hjm/protocol";
+import { isTauri, notifyMessage, onNativeAction, setDockBadge } from "../../lib/platform";
 import { socket, useChatStore } from "../../stores/chatStore";
 import { useSocialStore } from "../../stores/socialStore";
+import { isMuted, totalUnread } from "../../stores/timeline";
 import { useUIStore } from "../../stores/uiStore";
 import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
@@ -106,22 +108,101 @@ function Welcome({ user }: { user: User }) {
   );
 }
 
+function notificationPreview(text: string): string {
+  const clean = text.slice(0, 240)
+    .replace(/```[^\n]*\n?/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "发来了一条富媒体消息";
+  return clean.length > 120 ? clean.slice(0, 120) + "…" : clean;
+}
+
 export function AppShell({ user }: { user: User }) {
-  const { modal, open, sidebarOpen, toggleSidebar, inspectorOpen, agentsEnabled } = useUIStore();
-  const room = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId));
+  const { modal, open, sidebarOpen, toggleSidebar, inspectorOpen, agentsEnabled, notificationsEnabled } = useUIStore();
+  const conversations = useChatStore((s) => s.conversations);
+  const activeId = useChatStore((s) => s.activeId);
+  const lastIncoming = useChatStore((s) => s.lastIncoming);
+  const room = conversations.find((c) => c.id === activeId);
+  const directory = useDirectory();
+  const directoryRef = useRef(directory);
+  const notifiedIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    directoryRef.current = directory;
+  }, [directory]);
+
+  const unreadCount = useMemo(() => {
+    const visible = agentsEnabled ? conversations : conversations.filter((c) => c.kind !== "agent_dm");
+    return totalUnread(visible, user.id, false);
+  }, [agentsEnabled, conversations, user.id]);
+
+  useEffect(() => {
+    void setDockBadge(unreadCount);
+  }, [unreadCount]);
+
+  useEffect(() => () => {
+    void setDockBadge(0);
+  }, []);
+
+  useEffect(() => onNativeAction((action) => {
+    if (action === "toggle-sidebar") {
+      toggleSidebar();
+      return;
+    }
+    if (useSocialStore.getState().secret) return;
+    if (action === "open-settings") open("settings");
+    else if (action === "open-search") open(useUIStore.getState().modal === "commands" ? null : "commands");
+  }), [open, toggleSidebar]);
+
+  useEffect(() => {
+    if (!lastIncoming || lastIncoming.id === notifiedIdRef.current) return;
+    notifiedIdRef.current = lastIncoming.id;
+    if (!notificationsEnabled) return;
+    const background = document.hidden || (typeof document.hasFocus === "function" && !document.hasFocus());
+    if (!background) return;
+    const targetRoom = useChatStore.getState().conversations.find((c) => c.id === lastIncoming.conversation_id);
+    if (targetRoom && !agentsEnabled && targetRoom.kind === "agent_dm") return;
+    if (targetRoom && isMuted(targetRoom, user.id)) return;
+    const dir = directoryRef.current;
+    const sender = dir.profile(lastIncoming.sender_kind, lastIncoming.sender_id ?? "");
+    const roomProfile = targetRoom ? dir.room(targetRoom) : undefined;
+    const preview = notificationPreview(lastIncoming.plain_text);
+    const title = roomProfile?.name || sender.name;
+    const body = targetRoom?.kind === "group" ? `${sender.name}: ${preview}` : preview;
+    void notifyMessage({
+      title,
+      body,
+      tag: lastIncoming.conversation_id,
+      onClick: () => {
+        useChatStore.getState().select(lastIncoming.conversation_id);
+        useUIStore.getState().focusChat();
+        useUIStore.getState().open(null);
+      },
+    });
+  }, [agentsEnabled, lastIncoming, notificationsEnabled, user.id]);
 
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !event.isComposing) {
+      if (!(event.metaKey || event.ctrlKey) || event.isComposing || event.repeat) return;
+      const key = event.key.toLowerCase();
+      if (key === "k") {
         event.preventDefault();
-        if (!event.repeat && !useSocialStore.getState().secret) {
+        if (!useSocialStore.getState().secret) {
           open(useUIStore.getState().modal === "commands" ? null : "commands");
         }
+      } else if (!isTauri() && key === ",") {
+        event.preventDefault();
+        if (!useSocialStore.getState().secret) open("settings");
+      } else if (!isTauri() && key === "\\") {
+        event.preventDefault();
+        toggleSidebar();
       }
     }
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);
-  }, [open]);
+  }, [open, toggleSidebar]);
 
   return (
     <>

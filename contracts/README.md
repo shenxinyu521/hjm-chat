@@ -1,10 +1,10 @@
-# HJM·CHAT v0.2 共享契约
+# HJM·CHAT v0.3 共享契约
 
-v0.2 Stage 0 在 v0.1 的 37 个 REST 操作上新增 21 个 IM/治理操作（含 HJM 号与 8 位群号体系、后台靓号分配），供 Stage 1 实现。`User`/`PublicUser` 新增永久必填数字标识 `chat_no`（5-12 位数字）；`Conversation` 群聊新增可选 `group_no`（6-12 位数字，群聊必填、私聊为 `null`）；`RegisterRequest.username` 改为可选（缺省时由服务端自动签发 `u_<chat_no>`）。v0.1 领域模型见[系统架构蓝图](../docs/ARCHITECTURE.md)。
+v0.3 Stage 0 在既有 58 个 REST 操作上新增全局消息全文检索操作 `searchMessages`（`GET /api/v1/messages/search`），总计 59 个操作。v0.1 领域模型见[系统架构蓝图](../docs/ARCHITECTURE.md)。
 
 | 契约 | 使用入口 |
 | --- | --- |
-| [REST](openapi.yaml) | 58 个操作，按 `operationId` 在 `restOperations` 取方法、路径、状态码、参数及 JSON 请求体和响应体的 Zod Schema。 |
+| [REST](openapi.yaml) | 59 个操作，按 `operationId` 在 `restOperations` 取方法、路径、状态码、参数及 JSON 请求体和响应体的 Zod Schema。 |
 | [公共实体](entities.schema.json) | REST、客户端和 HAP 共用 DTO。公开资料用 `PublicUser`，当前用户和管理接口用 `User`。 |
 | [消息块](blocks.schema.json) | 根节点为有序数组，单个块引用 `#/$defs/RichBlock`，共 7 种，含 `image` 和 `file`。发送消息至少需要一个块，流式消息可以从空数组开始。 |
 | [客户端](ws-client.schema.json) | `ClientToServerFrame` 和 `ServerToClientFrame`，共 22 种帧。新增的 `message.updated` 与 `conversation.updated` 只由服务端下发。 |

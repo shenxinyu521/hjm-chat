@@ -256,6 +256,7 @@ describe("REST", () => {
     uploadAttachment: "POST /api/v1/attachments",
     downloadAttachment: "GET /api/v1/attachments/{id}",
     assignUserChatNo: "PATCH /api/v1/admin/users/{id}/chat-no",
+    searchMessages: "GET /api/v1/messages/search",
   };
 
   it("matches every documented method and route, including path parameter names", () => {
@@ -287,7 +288,7 @@ describe("REST", () => {
     const spec = await SwaggerParser.validate(path, { resolve: { http: false } });
     expect(spec).toMatchObject({ openapi: "3.1.0", security: [{ bearerAuth: [] }] });
     const operations = Object.entries(restOperations);
-    expect(operations).toHaveLength(58);
+    expect(operations).toHaveLength(59);
     expect(operations.filter(([, op]) => op.url.includes("/admin/"))).toHaveLength(11);
     for (const [operationId, op] of operations) {
       const item = spec.paths?.[op.url];
@@ -408,5 +409,16 @@ describe("REST", () => {
     expect(PublicUserSchema.safeParse(user).success).toBe(true);
     expect(PublicUserSchema.safeParse({ ...user, chat_no: "0001" }).success).toBe(false);
     expect(PublicUserSchema.safeParse({ ...user, email: "private@example.org" }).success).toBe(false);
+    expect(restOperations.searchMessages.query.parse({ q: "周会", conversation_id: id, limit: 20, offset: 0 }))
+      .toEqual({ q: "周会", conversation_id: id, limit: 20, offset: 0 });
+    expect(restOperations.searchMessages.query.safeParse({ q: "" }).success).toBe(false);
+    expect(restOperations.searchMessages.query.safeParse({ q: "ok", limit: 51 }).success).toBe(false);
+    const hit = {
+      message_id: id, conversation_id: id, seq: 1, sender_kind: "human", sender_id: id,
+      plain_text: "周会纪要", created_at: ts,
+    };
+    expect(restOperations.searchMessages.response.parse({ hits: [hit], total: 1, has_more: false }))
+      .toEqual({ hits: [hit], total: 1, has_more: false });
+    expect(restOperations.searchMessages.response.safeParse({ hits: [{ ...hit, blocks: [] }], total: 1, has_more: false }).success).toBe(false);
   });
 });

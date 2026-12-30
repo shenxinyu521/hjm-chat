@@ -103,12 +103,17 @@ func TestMigrateTwice(t *testing.T) {
 		if run == 1 {
 			first = applied
 		}
-		if entries != 2 || !slices.EqualFunc(applied, first, time.Time.Equal) {
+		if entries != 3 || !slices.EqualFunc(applied, first, time.Time.Equal) {
 			t.Fatalf("migration ledger changed: %d entries at %v", entries, applied)
 		}
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_extension WHERE extname IN ('citext','pgcrypto')`).
-			Scan(&extensions); err != nil || extensions != 2 {
-			t.Fatalf("expected both extensions, got %d: %v", extensions, err)
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_extension WHERE extname IN ('citext','pgcrypto','pg_trgm')`).
+			Scan(&extensions); err != nil || extensions != 3 {
+			t.Fatalf("expected all extensions, got %d: %v", extensions, err)
+		}
+		var hasTrgmIndex bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('messages_plain_text_trgm_idx') IS NOT NULL`).
+			Scan(&hasTrgmIndex); err != nil || !hasTrgmIndex {
+			t.Fatalf("missing search trigram index: %v, %v", hasTrgmIndex, err)
 		}
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM system_settings
             WHERE key = 'registration_mode' AND value = '{"mode":"open"}'::jsonb`).Scan(&defaults); err != nil || defaults != 1 {
@@ -201,7 +206,7 @@ func TestConcurrentMigrationsAndRollback(t *testing.T) {
 	if err := migrate(ctx, pool, changed); err == nil || !strings.Contains(err.Error(), "checksum changed") {
 		t.Fatalf("applied migration change was not detected: %v", err)
 	}
-	broken := fstest.MapFS{"0003_failure.sql": {Data: []byte("CREATE TABLE rollback_probe (id INT); SELECT 1/0;")}}
+	broken := fstest.MapFS{"0004_failure.sql": {Data: []byte("CREATE TABLE rollback_probe (id INT); SELECT 1/0;")}}
 	err := migrate(ctx, pool, broken)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "22012" {
@@ -210,7 +215,7 @@ func TestConcurrentMigrationsAndRollback(t *testing.T) {
 	var entries int
 	var rolledBack bool
 	if err := pool.QueryRow(ctx, `SELECT count(*), to_regclass('rollback_probe') IS NULL FROM schema_migrations`).
-		Scan(&entries, &rolledBack); err != nil || entries != 2 || !rolledBack {
+		Scan(&entries, &rolledBack); err != nil || entries != 3 || !rolledBack {
 		t.Fatalf("transaction did not roll back: entries=%d, rolledBack=%v, err=%v", entries, rolledBack, err)
 	}
 }

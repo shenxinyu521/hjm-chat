@@ -15,6 +15,7 @@ func mountIM(r chi.Router, opts RouterOptions) {
 	mountFriends(r, s)
 	mountConversations(r, opts)
 	mountMessages(r, s.Messages)
+	r.Get("/api/v1/messages/search", searchMessages(s.Messages))
 }
 
 func mountFriends(r chi.Router, s *service.Services) {

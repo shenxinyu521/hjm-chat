@@ -6,7 +6,11 @@ import type {
 import { create } from "zustand";
 import { ApiError, detailText, errorText } from "../api/httpClient";
 import { WsClient, type ConnectionStatus } from "../api/wsClient";
+import {
+  clearUserCache, readCachedConversations, readCachedMessages, writeCachedConversations, writeCachedMessages,
+} from "../lib/localCache";
 import { api, useAuthStore } from "./authStore";
+import { useSearchStore } from "./searchStore";
 import { useSocialStore } from "./socialStore";
 import {
   applyApproval, applyDelta, blockText, emptyTimeline, historyCursor, latestSeq, mergeMessages, readSeq,
@@ -24,6 +28,8 @@ interface ChatState {
   notice: string;
   conversations: Conversation[];
   activeId: string | null;
+  highlightedMessageId: string | null;
+  lastIncoming: Message | null;
   loading: boolean;
   listError: string;
   timelines: Record<string, Timeline>;
@@ -36,11 +42,14 @@ interface ChatState {
   replyTo: Record<string, ChatMessage | undefined>;
   start(userId: string): void;
   reset(): void;
+  clearCache(userId: string): Promise<void>;
   resume(): void;
   loadConversations(): Promise<void>;
   select(id: string): void;
   enter(conversation: Conversation): void;
   loadMessages(id: string, earlier?: boolean): Promise<void>;
+  jumpToMessage(conversationId: string, messageId: string, seq: number): Promise<boolean>;
+  setHighlightedMessage(id: string | null): void;
   sync(id: string, after?: number): void;
   markRead(id: string): void;
   send(id: string, text: string): void;
@@ -68,6 +77,7 @@ interface ChatState {
 function initialState() {
   return {
     userId: "", connection: "offline" as const, notice: "", conversations: [], activeId: null,
+    highlightedMessageId: null, lastIncoming: null as Message | null,
     loading: false, listError: "", timelines: {}, onlineUsers: new Set<string>(), onlineAgents: new Set<string>(),
     typing: {}, approvals: {}, decisions: {}, drafts: {}, replyTo: {},
   };
@@ -124,6 +134,9 @@ const pageSize = 40;
 export const useChatStore = create<ChatState>((set, get) => {
   let epoch = 0;
   let listVersion = 0;
+  let jumpVersion = 0;
+  let cacheVersion = 0;
+  const cacheTimers = new Map<string | undefined, number>();
   let connectedOnce = false;
   let agentRefresh: number | undefined;
   const hidden = new Map<string, { room: Conversation; through: number }>();
@@ -136,6 +149,57 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   function timeline(id: string) {
     return get().timelines[id] ?? emptyTimeline;
+  }
+
+  // A single timer per room coalesces history, WS and streaming updates.
+  // The undefined key is the conversation list, independent of message writes.
+  function writeCache(id?: string) {
+    cacheTimers.delete(id);
+    const { userId, conversations } = get();
+    if (!userId) return;
+    if (id === undefined) void writeCachedConversations(userId, conversations);
+    else void writeCachedMessages(userId, id, timeline(id).messages.filter((row) => row.seq > 0));
+  }
+
+  function cacheLater(id?: string) {
+    // A lone live event or a search window must not replace a cached history page.
+    if (!get().userId || (id !== undefined && !timeline(id).initialized)) return;
+    window.clearTimeout(cacheTimers.get(id));
+    cacheTimers.set(id, window.setTimeout(() => writeCache(id), 120));
+  }
+
+  function stopCache(flush: boolean) {
+    cacheVersion++;
+    for (const [id, timer] of cacheTimers) {
+      window.clearTimeout(timer);
+      if (flush) writeCache(id);
+    }
+    cacheTimers.clear();
+  }
+
+  async function hydrateConversations(userId: string) {
+    const login = epoch;
+    const version = listVersion;
+    const cache = cacheVersion;
+    const rooms = await readCachedConversations(userId);
+    const state = get();
+    if (login !== epoch || cache !== cacheVersion || version !== listVersion || userId !== state.userId ||
+      !rooms.length || state.conversations.length || (!state.loading && !state.listError)) return;
+    const conversations = sortConversations(rooms, userId);
+    const activeId = conversations[0]!.id;
+    set({ conversations, activeId });
+    void get().loadMessages(activeId);
+  }
+
+  async function hydrateMessages(userId: string, id: string) {
+    const login = epoch;
+    const cache = cacheVersion;
+    const messages = await readCachedMessages(userId, id);
+    const current = timeline(id);
+    if (login !== epoch || cache !== cacheVersion || userId !== get().userId ||
+      !messages.length || current.initialized || current.messages.length) return;
+    // A cache hit is provisional. Only the HTTP snapshot initializes pagination.
+    patch(id, { messages: mergeMessages([], messages, get().approvals) });
   }
 
   function patch(id: string, fields: Partial<Timeline>) {
@@ -157,6 +221,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     const next = conversations.slice();
     next[index] = update(conversations[index]!);
     set({ conversations: reorder ? sortConversations(next, userId) : next });
+    cacheLater();
   }
 
   function applyConversation(item: Conversation) {
@@ -168,9 +233,11 @@ export const useChatStore = create<ChatState>((set, get) => {
     set((state) => ({
       conversations: state.conversations.filter((item) => item.id !== id),
       activeId: state.activeId === id ? null : state.activeId,
+      highlightedMessageId: state.activeId === id ? null : state.highlightedMessageId,
       loading: false,
       replyTo: { ...state.replyTo, [id]: undefined },
     }));
+    cacheLater();
   }
 
   // Explicitly unhiding a room bypasses the new-message cutoff.
@@ -192,6 +259,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     const rows = messages.slice();
     rows[index] = next;
     patch(id, { messages: rows });
+    if (next.seq > 0) cacheLater(id);
   }
 
   function clearSend(clientId: string) {
@@ -199,7 +267,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     sends.delete(clientId);
   }
 
-  function merge(id: string, incoming: Message[], fields?: Partial<Timeline>) {
+  function merge(id: string, incoming: Message[], fields?: Partial<Timeline>, cache = cacheVersion) {
     const batch = incoming.filter((message) => message.conversation_id === id);
     for (const message of batch) {
       if (message.client_msg_id && message.sender_kind === "human" && message.sender_id === get().userId) {
@@ -212,8 +280,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     const current = timeline(id);
     const messages = mergeMessages(current.messages, batch, get().approvals);
     const latest = batch.reduce<Message | undefined>((last, row) => !last || row.seq > last.seq ? row : last, undefined);
-    const { userId, replyTo } = get();
-    let conversations = get().conversations;
+    const { userId, replyTo, conversations: previousRooms } = get();
+    let conversations = previousRooms;
     const restored = latest && restoreHidden(id, latest.seq);
     const known = restored ?? conversations.find((c) => c.id === id);
     // An ack supplies seq first. The server echo can then correct the local draft time.
@@ -233,6 +301,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       replyTo: target && target !== selected ? { ...replyTo, [id]: target } : replyTo,
       timelines: { ...state.timelines, [id]: { ...current, ...fields, messages } },
     }));
+    // A request started before explicit cache removal may still update the
+    // current view, but must not put the erased data back on disk.
+    if (cache !== cacheVersion) return;
+    if (conversations !== previousRooms) cacheLater();
+    if (batch.length || fields?.initialized) cacheLater(id);
   }
 
   function mergeLive(message: Message) {
@@ -249,8 +322,9 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   async function applyMessageChange(id: string, request: Promise<MessageResponse>) {
     const version = epoch;
+    const cache = cacheVersion;
     const { message } = await request;
-    if (version === epoch) merge(id, [message]);
+    if (version === epoch) merge(id, [message], undefined, cache);
     return message;
   }
 
@@ -258,6 +332,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   // last_seq. Re-read just the affected ranges, including rows above page one.
   async function reconcile(id: string, approvalId?: string) {
     const version = epoch;
+    const cache = cacheVersion;
     const mutable = timeline(id).messages.filter((row) => (!approvalId && row.status === "streaming")
       || row.blocks.some((block) => block.type === "action_card" && block.status === "pending"
         && (!approvalId || block.approval_id === approvalId)));
@@ -270,7 +345,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           path: { id }, query: { after_seq: first - 1, limit: mutable[i]!.seq - first + 1 },
         });
         if (version !== epoch) return;
-        merge(id, result.messages.filter((m) => keys.has(m.id)));
+        merge(id, result.messages.filter((m) => keys.has(m.id)), undefined, cache);
       }
     } catch (error) {
       if (version === epoch && get().activeId === id) set({ notice: "暂时无法确认消息状态，" + errorText(error) });
@@ -344,18 +419,63 @@ export const useChatStore = create<ChatState>((set, get) => {
     set((state) => ({ typing: { ...state.typing, [id]: others } }));
   }
 
+  async function refreshConversations(loadActive: boolean) {
+    const version = ++listVersion;
+    const cache = cacheVersion;
+    changedDuringLoad.clear();
+    set({ loading: true, listError: "" });
+    try {
+      const result = await api.request("listConversations");
+      if (version !== listVersion) return;
+      const state = get();
+      const local = new Map(state.conversations.map((room) => [room.id, room]));
+      // Keep live metadata and rooms restored by new messages during this request.
+      const rooms: Conversation[] = [];
+      for (const item of result.conversations) {
+        const saved = hidden.get(item.id);
+        if (saved && item.last_seq <= saved.through) continue;
+        hidden.delete(item.id);
+        const old = local.get(item.id) ?? saved?.room;
+        rooms.push(old && changedDuringLoad.has(item.id)
+          ? mergeConversation(item, old) : mergeConversation(old, item));
+        local.delete(item.id);
+      }
+      for (const room of local.values()) {
+        if (changedDuringLoad.has(room.id)) rooms.push(room);
+      }
+      const conversations = sortConversations(rooms, state.userId);
+      const active = conversations.find((item) => item.id === state.activeId) ?? (loadActive ? conversations[0] : undefined);
+      const activeId = active?.id ?? null;
+      set({ conversations, activeId, highlightedMessageId: activeId === state.activeId ? state.highlightedMessageId : null });
+      if (cache !== cacheVersion) return;
+      cacheLater();
+      if (!loadActive) return;
+      if (active && !timeline(active.id).initialized) void get().loadMessages(active.id);
+      else if (active && active.last_seq > latestSeq(timeline(active.id).messages)) get().sync(active.id);
+    } catch (error) {
+      if (version === listVersion) set({ listError: errorText(error) });
+    } finally {
+      if (version === listVersion) set({ loading: false });
+    }
+  }
+
   return {
     ...initialState(),
     start(userId) {
+      if (get().userId && get().userId !== userId) get().reset();
       set({ userId });
       socket.connect();
       void get().loadConversations();
+      void hydrateConversations(userId);
       void useSocialStore.getState().loadFriends();
       void useSocialStore.getState().loadAgents();
     },
     reset() {
       epoch++;
       listVersion++;
+      jumpVersion++;
+      stopCache(true);
+      useSearchStore.getState().clear();
       connectedOnce = false;
       hidden.clear();
       reactions.clear();
@@ -370,6 +490,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       for (const { timer } of decisions.values()) window.clearTimeout(timer);
       decisions.clear();
       set(initialState());
+    },
+    clearCache(userId) {
+      if (get().userId === userId) stopCache(false);
+      return clearUserCache(userId);
     },
     resume() {
       const id = get().activeId;
@@ -386,43 +510,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       }
       connectedOnce = true;
     },
-    async loadConversations() {
-      const version = ++listVersion;
-      changedDuringLoad.clear();
-      set({ loading: true, listError: "" });
-      try {
-        const result = await api.request("listConversations");
-        if (version !== listVersion) return;
-        const state = get();
-        const local = new Map(state.conversations.map((room) => [room.id, room]));
-        // Keep live metadata and rooms restored by new messages during this request.
-        const rooms: Conversation[] = [];
-        for (const item of result.conversations) {
-          const saved = hidden.get(item.id);
-          if (saved && item.last_seq <= saved.through) continue;
-          hidden.delete(item.id);
-          const old = local.get(item.id) ?? saved?.room;
-          rooms.push(old && changedDuringLoad.has(item.id)
-            ? mergeConversation(item, old) : mergeConversation(old, item));
-          local.delete(item.id);
-        }
-        for (const room of local.values()) {
-          if (changedDuringLoad.has(room.id)) rooms.push(room);
-        }
-        const conversations = sortConversations(rooms, state.userId);
-        const active = conversations.find((item) => item.id === state.activeId) ?? conversations[0];
-        set({ conversations, activeId: active?.id ?? null });
-        if (active && !timeline(active.id).initialized) void get().loadMessages(active.id);
-        else if (active && active.last_seq > latestSeq(timeline(active.id).messages)) get().sync(active.id);
-      } catch (error) {
-        if (version === listVersion) set({ listError: errorText(error) });
-      } finally {
-        if (version === listVersion) set({ loading: false });
-      }
-    },
+    loadConversations: () => refreshConversations(true),
     select(id) {
       if (!get().conversations.some((item) => item.id === id)) return;
-      set({ activeId: id, notice: "" });
+      jumpVersion++;
+      set({ activeId: id, notice: "", highlightedMessageId: null });
       if (!timeline(id).initialized) void get().loadMessages(id);
       else if (get().connection === "connected") {
         get().sync(id);
@@ -437,15 +529,18 @@ export const useChatStore = create<ChatState>((set, get) => {
       hidden.delete(conversation.id);
       const rooms = [mergeConversation(old, conversation), ...conversations.filter((c) => c.id !== conversation.id)];
       set({ conversations: sortConversations(rooms, userId), loading: false, listError: "" });
+      cacheLater();
       get().select(conversation.id);
     },
     async loadMessages(id, earlier = false) {
       const current = timeline(id);
       if (current.loading || current.earlier) return;
       const version = epoch;
+      const cache = cacheVersion;
       const before = earlier ? historyCursor(current.messages) : undefined;
       if (earlier && (!before || !current.hasMore)) return;
       patch(id, { loading: !earlier, earlier, error: "" });
+      if (!current.initialized && !current.messages.length && get().userId) void hydrateMessages(get().userId, id);
       try {
         const result = await api.request("listMessages", {
           path: { id }, query: { limit: pageSize, before_seq: before },
@@ -454,7 +549,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         merge(id, result.messages, {
           loading: false, earlier: false, initialized: true,
           hasMore: earlier || !current.initialized ? result.has_more : current.hasMore,
-        });
+        }, cache);
         // The HTTP snapshot can lag behind an event received while it was in
         // flight. Sync from that snapshot if the live tail skips any seqs.
         const deferred = syncAfterHistory.delete(id);
@@ -467,6 +562,55 @@ export const useChatStore = create<ChatState>((set, get) => {
       } catch (error) {
         if (version === epoch) patch(id, { loading: false, earlier: false, error: errorText(error) });
       }
+    },
+    setHighlightedMessage(id) {
+      set({ highlightedMessageId: id });
+    },
+    async jumpToMessage(id, messageId, seq) {
+      const login = epoch;
+      const cache = cacheVersion;
+      const version = ++jumpVersion;
+      const current = () => login === epoch && version === jumpVersion;
+      const known = () => get().conversations.some((item) => item.id === id);
+      if (!known()) {
+        set({ highlightedMessageId: null });
+        await refreshConversations(false);
+        if (!current() || !known()) return false;
+      }
+      // Normal select() also fetches the latest page. A jump needs only the
+      // specified window and must leave earlier-page cursors intact.
+      set({ activeId: id, notice: "", highlightedMessageId: null });
+      const findTarget = () => {
+        const rows = timeline(id).messages;
+        return rows.find((row) => row.id === messageId) ?? rows.find((row) => seq > 0 && row.seq === seq);
+      };
+      let target = findTarget();
+      if (!target) {
+        const thread = timeline(id);
+        if (!thread.initialized && thread.error) patch(id, { error: "" });
+        let failure = "";
+        try {
+          const result = await api.request("listMessages", {
+            path: { id }, query: { after_seq: Math.max(0, seq - 20), limit: 50 },
+          });
+          if (!current() || get().activeId !== id) return false;
+          merge(id, result.messages, undefined, cache);
+        } catch (error) {
+          failure = errorText(error);
+        }
+        if (!current() || get().activeId !== id) return false;
+        // A live event can satisfy the jump even when the window request fails.
+        target = findTarget();
+        if (!target) {
+          const notice = failure || "未找到目标消息";
+          const latest = timeline(id);
+          if (!latest.initialized && !latest.loading && !latest.messages.length) patch(id, { error: notice });
+          else set({ notice });
+          return false;
+        }
+      }
+      set({ highlightedMessageId: target.id });
+      return true;
     },
     sync(id, after = latestSeq(timeline(id).messages)) {
       socket.send({ type: "conversation.sync", payload: { conversation_id: id, after_seq: after, limit: 100 } });
@@ -637,6 +781,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         set(({ conversations, userId }) => ({
           conversations: sortConversations([...conversations, update(restored)], userId),
         }));
+        cacheLater();
       } else {
         changeConversation(id, update, true);
       }
@@ -708,7 +853,14 @@ export const useChatStore = create<ChatState>((set, get) => {
           }
           return;
         }
-        case "message.created":
+        case "message.created": {
+          const message = frame.payload.message;
+          mergeLive(message);
+          if (!(message.sender_kind === "human" && message.sender_id === get().userId) && message.status !== "recalled") {
+            set({ lastIncoming: message });
+          }
+          return;
+        }
         case "message.updated":
           return mergeLive(frame.payload.message);
         case "message.stream.start": {

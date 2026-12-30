@@ -23,17 +23,17 @@
 > **任何终端命令执行前，必须先显式注入以下 PATH：**
 
 ```bash
-export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/postgresql@16/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
 ```
 
 验证基线：
-- **Go**：`go version` ≥ `go1.27`（当前本机 `go1.27.3 darwin/arm64`）
+- **Go**：`go version` ≥ `go1.27`（当前本机 `go1.27.5 darwin/arm64`）
 - **Node.js**：`node -v` ≥ `v22`（`/opt/homebrew/bin/node`）
 - **包管理器**：**仅允许使用 `pnpm`**（严禁使用 `npm install` / `yarn` 产生冲突锁文件）
 - **Rust / Cargo**：`stable` 工具链（`~/.cargo/bin/cargo`）
 - **PostgreSQL 16**：本机 Homebrew 服务运行中（`localhost:5432`）
-  - 开发库：`DATABASE_URL=postgres://shenxinyu@localhost:5432/hjm_chat?sslmode=disable`
-  - 测试库：`TEST_DATABASE_URL=postgres://shenxinyu@localhost:5432/hjm_chat_test?sslmode=disable`
+  - 开发库：`DATABASE_URL=postgres://nice@localhost:5432/hjm_chat?sslmode=disable`
+  - 测试库：`TEST_DATABASE_URL=postgres://nice@localhost:5432/hjm_chat_test?sslmode=disable`
   - **严禁测试代码写入或清空开发库 `hjm_chat`**，所有集成测试必须仅操作 `TEST_DATABASE_URL`（或独立临时 schema）。
 
 ---
@@ -94,7 +94,7 @@ HJM·CHAT/
 根据所在 Track 的职责执行对应验收（记得先 export PATH）：
 
 ```bash
-export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/postgresql@16/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
 
 # Go 服务端
 cd apps/server && go vet ./... && go test -race ./... && go build ./cmd/server

@@ -475,6 +475,16 @@ type Message struct {
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
+type MessageSearchHit struct {
+	MessageID      uuid.UUID  `json:"message_id"`
+	ConversationID uuid.UUID  `json:"conversation_id"`
+	Seq            int64      `json:"seq"`
+	SenderKind     SenderKind `json:"sender_kind"`
+	SenderID       *uuid.UUID `json:"sender_id"`
+	PlainText      string     `json:"plain_text"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
 type Attachment struct {
 	ID             uuid.UUID      `json:"id"`
 	UploaderID     uuid.UUID      `json:"uploader_id"`
@@ -981,6 +991,12 @@ type MessageResponse struct {
 	Message Message `json:"message"`
 }
 
+type SearchMessagesResponse struct {
+	Hits    []MessageSearchHit `json:"hits"`
+	Total   int64              `json:"total"`
+	HasMore bool               `json:"has_more"`
+}
+
 type AttachmentResponse struct {
 	Attachment Attachment `json:"attachment"`
 }
@@ -1178,6 +1194,13 @@ type RecallMessageParams struct {
 type ToggleReactionParams struct {
 	ID        uuid.UUID `json:"id"`
 	MessageID uuid.UUID `json:"messageId"`
+}
+
+type SearchMessagesQuery struct {
+	Q              string     `json:"q"`
+	ConversationID *uuid.UUID `json:"conversation_id,omitzero"`
+	Limit          *int64     `json:"limit,omitzero"`
+	Offset         *int64     `json:"offset,omitzero"`
 }
 
 type DownloadAttachmentParams struct {

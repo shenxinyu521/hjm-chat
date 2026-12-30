@@ -1,25 +1,68 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  deleteSecret, getAppMeta, getServerEndpoints, notifyUser, readSecret,
-  readThemePreference, saveThemePreference, syncNativeWindowTheme, writeSecret,
+  deleteSecret, focusMainWindow, getAppMeta, getServerEndpoints, notifyMessage, notifyUser,
+  onNativeAction, readSecret, readThemePreference, requestNotificationPermission,
+  saveThemePreference, setDockBadge, syncNativeWindowTheme, writeSecret,
 } from "../lib/platform";
 
 const invoke = vi.hoisted(() => vi.fn());
+const listen = vi.hoisted(() => vi.fn<typeof import("@tauri-apps/api/event").listen>());
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...await original<typeof import("@tauri-apps/api/core")>(),
   invoke,
 }));
+vi.mock("@tauri-apps/api/event", () => ({ listen }));
 
 const key = "auth.refresh_token-2";
 const webKey = "hjm-chat.secret." + key;
 
 beforeEach(() => {
   invoke.mockReset();
+  listen.mockReset();
+  document.title = "HJM·CHAT";
   window.localStorage.clear();
   vi.stubGlobal("isTauri", false);
 });
 
 describe("Web platform", () => {
+  it("replaces and clears the unread count in the document title", async () => {
+    for (const [count, title] of [
+      [5, "(5) HJM·CHAT"], [99.9, "(99) HJM·CHAT"], [120, "(99+) HJM·CHAT"],
+      [0, "HJM·CHAT"], [NaN, "HJM·CHAT"], [-1, "HJM·CHAT"],
+    ] as const) {
+      await setDockBadge(count);
+      expect(document.title).toBe(title);
+    }
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("requests browser focus and tolerates missing or blocked focus", async () => {
+    const focus = vi.fn();
+    vi.stubGlobal("focus", focus);
+    await focusMainWindow();
+    expect(focus).toHaveBeenCalledOnce();
+    focus.mockImplementation(() => { throw new DOMException("Blocked"); });
+    await expect(focusMainWindow()).resolves.toBeUndefined();
+    vi.stubGlobal("focus", undefined);
+    await expect(focusMainWindow()).resolves.toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("tolerates a read-only document title", async () => {
+    vi.spyOn(document, "title", "set").mockImplementation(() => { throw new DOMException("Blocked"); });
+    await expect(setDockBadge(5)).resolves.toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("returns a safe cleanup without subscribing to native events", async () => {
+    const unsubscribe = onNativeAction(vi.fn());
+    unsubscribe();
+    unsubscribe();
+    await vi.dynamicImportSettled();
+    expect(listen).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["http://127.0.0.1:1420/chat?session=1", "ws://127.0.0.1:1420"],
     ["https://chat.example.org:8443/app#chat", "wss://chat.example.org:8443"],
@@ -60,6 +103,86 @@ describe("Web platform", () => {
 
 describe("Tauri platform", () => {
   beforeEach(() => vi.stubGlobal("isTauri", true));
+
+  it("normalizes counts for the Dock without changing the webview title", async () => {
+    document.title = "Conversation";
+    for (const [count, expected] of [
+      [0, 0], [5.9, 5], [0.5, 0], [120, 120], [10000, 9999], [-1, 0], [NaN, 0], [Infinity, 0],
+    ] as const) {
+      await setDockBadge(count);
+      expect(invoke).toHaveBeenLastCalledWith("set_dock_badge", { count: expected });
+    }
+    expect(document.title).toBe("Conversation");
+  });
+
+  it("focuses the main window exclusively through IPC", async () => {
+    const focus = vi.fn();
+    vi.stubGlobal("focus", focus);
+    await focusMainWindow();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("focus_main_window");
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("delivers only valid native actions and stops delivery immediately on cleanup", async () => {
+    const stop = vi.fn();
+    listen.mockResolvedValueOnce(stop);
+    const listener = vi.fn();
+    const unsubscribe = onNativeAction(listener);
+    await vi.dynamicImportSettled();
+    expect(listen).toHaveBeenCalledExactlyOnceWith("native:action", expect.any(Function), { target: "main" });
+    const handler = listen.mock.calls[0]![1];
+    const emit = (payload: unknown) => handler({ event: "native:action", id: 1, payload });
+    for (const payload of [null, 1, {}, ["open-search"], "quit", "open-search ", "OPEN-SETTINGS"]) {
+      emit(payload);
+    }
+    for (const action of ["open-settings", "toggle-sidebar", "open-search"]) emit(action);
+    unsubscribe();
+    unsubscribe();
+    emit("open-search");
+    expect(listener.mock.calls).toEqual([["open-settings"], ["toggle-sidebar"], ["open-search"]]);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("skips registration if disposed before the event module loads", async () => {
+    const unsubscribe = onNativeAction(vi.fn());
+    unsubscribe();
+    await vi.dynamicImportSettled();
+    expect(listen).not.toHaveBeenCalled();
+  });
+
+  it("releases a late subscription once and ignores events while disposal is pending", async () => {
+    let finish!: (stop: () => void) => void;
+    const pending = new Promise<() => void>((resolve) => { finish = resolve; });
+    listen.mockReturnValueOnce(pending);
+    const listener = vi.fn();
+    const unsubscribe = onNativeAction(listener);
+    await vi.dynamicImportSettled();
+    expect(listen).toHaveBeenCalledOnce();
+    unsubscribe();
+    listen.mock.calls[0]![1]({ event: "native:action", id: 1, payload: "open-search" });
+    const stop = vi.fn();
+    finish(stop);
+    await pending;
+    unsubscribe();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("contains subscription and cleanup failures without logging error details", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = new Error("private details");
+    listen.mockRejectedValueOnce(error);
+    const failed = onNativeAction(vi.fn());
+    await vi.dynamicImportSettled();
+    failed();
+    const stop = vi.fn().mockRejectedValue(error);
+    listen.mockResolvedValueOnce(stop);
+    const unsubscribe = onNativeAction(vi.fn());
+    await vi.dynamicImportSettled();
+    unsubscribe();
+    await vi.waitFor(() => expect(warning).toHaveBeenCalledTimes(2));
+    expect(warning.mock.calls.flat().join(" ")).not.toContain("private details");
+  });
 
   it("reads native metadata and maps the Rust runtime configuration", async () => {
     const meta = { version: "0.1.1", platform: "macos" };
@@ -139,6 +262,9 @@ describe("Tauri platform", () => {
       wsBaseUrl: "ws://127.0.0.1:8080",
     });
     await expect(syncNativeWindowTheme("system")).resolves.toBeUndefined();
+    await expect(setDockBadge(42)).resolves.toBeUndefined();
+    await expect(focusMainWindow()).resolves.toBeUndefined();
+    expect(document.title).toBe("HJM·CHAT");
     await expect(writeSecret(key, "sensitive data")).resolves.toBeUndefined();
     await expect(readSecret(key)).resolves.toBeNull();
     await expect(deleteSecret(key)).resolves.toBeUndefined();
@@ -158,6 +284,76 @@ describe("Tauri platform", () => {
 
 describe.each(["web", "tauri"])("%s safeguards", (runtime) => {
   beforeEach(() => vi.stubGlobal("isTauri", runtime === "tauri"));
+
+  it("requests notification permission only on an explicit request in the default state", async () => {
+    const request = vi.fn().mockResolvedValueOnce("granted");
+    const notification = Object.assign(vi.fn(), { permission: "default", requestPermission: request });
+    vi.stubGlobal("Notification", notification);
+    for (const permission of ["granted", "denied"]) {
+      notification.permission = permission;
+      expect(await requestNotificationPermission()).toBe(permission);
+    }
+    expect(request).not.toHaveBeenCalled();
+    notification.permission = "default";
+    expect(await requestNotificationPermission()).toBe("granted");
+    expect(request).toHaveBeenCalledOnce();
+    request.mockResolvedValueOnce("default");
+    expect(await requestNotificationPermission()).toBe("default");
+    request.mockResolvedValueOnce(undefined);
+    expect(await requestNotificationPermission()).toBe("unsupported");
+    request.mockRejectedValueOnce(new DOMException("Blocked"));
+    expect(await requestNotificationPermission()).toBe("unsupported");
+    expect(notification).not.toHaveBeenCalled();
+  });
+
+  it("does not prompt or show a message without permission", async () => {
+    const notification = Object.assign(vi.fn(), { permission: "default", requestPermission: vi.fn() });
+    vi.stubGlobal("Notification", notification);
+    for (const permission of ["default", "denied"]) {
+      notification.permission = permission;
+      expect(await notifyMessage({ title: "Title", body: "Body" })).toBe(false);
+    }
+    expect(notification).not.toHaveBeenCalled();
+    expect(notification.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("focuses the right window before calling the message click handler", async () => {
+    const notice: { onclick?: () => void } = {};
+    const notification = vi.fn(function () { return notice; });
+    vi.stubGlobal("Notification", Object.assign(notification, { permission: "granted" }));
+    const focus = vi.fn();
+    vi.stubGlobal("focus", focus);
+    const onClick = vi.fn();
+    const message = { title: "Chat", body: "Hello", tag: "thread-1", onClick };
+    expect(await notifyMessage(message)).toBe(true);
+    expect(notification).toHaveBeenCalledExactlyOnceWith("Chat", { body: "Hello", tag: "thread-1" });
+    expect(onClick).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    notice.onclick?.();
+    expect(onClick).toHaveBeenCalledOnce();
+    if (runtime === "tauri") {
+      expect(invoke).toHaveBeenCalledExactlyOnceWith("focus_main_window");
+      expect(invoke).toHaveBeenCalledBefore(onClick);
+      expect(focus).not.toHaveBeenCalled();
+    } else {
+      expect(focus).toHaveBeenCalledOnce();
+      expect(focus).toHaveBeenCalledBefore(onClick);
+      expect(invoke).not.toHaveBeenCalled();
+    }
+  });
+
+  it("focuses on a click even when no tag or callback is provided", async () => {
+    const notice: { onclick?: () => void } = {};
+    const notification = vi.fn(function () { return notice; });
+    vi.stubGlobal("Notification", Object.assign(notification, { permission: "granted" }));
+    const focus = vi.fn();
+    vi.stubGlobal("focus", focus);
+    expect(await notifyMessage({ title: "Chat", body: "Hello" })).toBe(true);
+    expect(notification).toHaveBeenCalledExactlyOnceWith("Chat", { body: "Hello" });
+    notice.onclick?.();
+    expect(runtime === "tauri" ? invoke : focus).toHaveBeenCalledOnce();
+  });
 
   it("rejects invalid keys before accessing either store", async () => {
     const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() };
@@ -187,11 +383,15 @@ describe.each(["web", "tauri"])("%s safeguards", (runtime) => {
 
   it("tolerates missing or unusable notifications", async () => {
     vi.stubGlobal("Notification", undefined);
+    expect(await requestNotificationPermission()).toBe("unsupported");
+    expect(await notifyMessage({ title: "Title", body: "Body" })).toBe(false);
     await expect(notifyUser("Title", "Body")).resolves.toBeUndefined();
     const unavailable = vi.fn(function () { throw new TypeError("Unsupported"); });
     vi.stubGlobal("Notification", Object.assign(unavailable, { permission: "granted" }));
     await expect(notifyUser("Title", "Body")).resolves.toBeUndefined();
     expect(unavailable).toHaveBeenCalledOnce();
+    expect(await notifyMessage({ title: "Title", body: "Body" })).toBe(false);
+    expect(unavailable).toHaveBeenCalledTimes(2);
     expect(invoke).not.toHaveBeenCalled();
   });
 });

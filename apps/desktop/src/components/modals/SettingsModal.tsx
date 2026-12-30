@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Camera, Check, ChevronRight, Cpu, KeyRound, Laptop, LogOut } from "lucide-react";
+import { Bell, Camera, Check, ChevronRight, Cpu, Database, KeyRound, Laptop, LogOut } from "lucide-react";
 import type { User } from "@hjm/protocol";
+import { requestNotificationPermission } from "../../lib/platform";
 import { api, useAuthStore } from "../../stores/authStore";
+import { useChatStore } from "../../stores/chatStore";
 import { useUIStore } from "../../stores/uiStore";
 import { HealthBar } from "../../HealthBar";
 import { AppearancePicker } from "../AppearancePicker";
@@ -20,6 +22,9 @@ export function SettingsModal({ user }: { user: User }) {
   const sessionsError = useAuthStore((s) => s.sessionsError);
   const agentsEnabled = useUIStore((s) => s.agentsEnabled);
   const setAgentsEnabled = useUIStore((s) => s.setAgentsEnabled);
+  const notificationsEnabled = useUIStore((s) => s.notificationsEnabled);
+  const setNotificationsEnabled = useUIStore((s) => s.setNotificationsEnabled);
+  const clearCache = useChatStore((s) => s.clearCache);
   const directory = useDirectory();
 
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -31,6 +36,18 @@ export function SettingsModal({ user }: { user: User }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordValidation, setPasswordValidation] = useState("");
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(() => {
+    try {
+      if (typeof window === "undefined" || !window.Notification) return "unsupported";
+      const current = window.Notification.permission;
+      return current === "granted" || current === "denied" || current === "default" ? current : "unsupported";
+    } catch {
+      return "unsupported";
+    }
+  });
+  const [requestingPermission, setRequestingPermission] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheCleared, setCacheCleared] = useState(false);
 
   const avatarInput = useRef<HTMLInputElement>(null);
   const profileAction = useAction();
@@ -46,6 +63,51 @@ export function SettingsModal({ user }: { user: User }) {
     const timer = window.setTimeout(() => setProfileSaved(false), 2000);
     return () => window.clearTimeout(timer);
   }, [profileSaved]);
+
+  useEffect(() => {
+    if (!cacheCleared) return;
+    const timer = window.setTimeout(() => setCacheCleared(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [cacheCleared]);
+
+  const notificationsChecked = notificationPermission === "granted" && notificationsEnabled;
+  const notificationDescription = notificationPermission === "unsupported"
+    ? "当前运行环境不支持系统桌面通知。"
+    : notificationPermission === "denied"
+      ? "通知权限已被系统或浏览器拒绝，请在系统设置中重新开启。"
+      : notificationsChecked
+        ? "应用处于后台时，新消息将弹出桌面提醒并支持点击直达会话。"
+        : notificationPermission === "granted"
+          ? "已暂停桌面消息提醒，可随时重新开启。"
+          : "授权后，应用在后台收到新消息时将弹出桌面提醒。";
+
+  async function toggleNotifications() {
+    if (requestingPermission || notificationPermission === "unsupported" || notificationPermission === "denied") return;
+    if (notificationPermission === "granted") {
+      setNotificationsEnabled(!notificationsEnabled);
+      return;
+    }
+    setRequestingPermission(true);
+    try {
+      const result = await requestNotificationPermission();
+      setNotificationPermission(result);
+      if (result === "granted") setNotificationsEnabled(true);
+    } finally {
+      setRequestingPermission(false);
+    }
+  }
+
+  async function handleClearCache() {
+    if (clearingCache) return;
+    setClearingCache(true);
+    setCacheCleared(false);
+    try {
+      await clearCache(user.id);
+      setCacheCleared(true);
+    } finally {
+      setClearingCache(false);
+    }
+  }
 
   function onAvatarChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -129,7 +191,7 @@ export function SettingsModal({ user }: { user: User }) {
               <ErrorLine>{profileAction.error}</ErrorLine>
               <div className="split">
                 <span className="meta success" aria-live="polite">
-                  {profileSaved && <><Icon icon={Check} size={13} /> 资料已保存</>}
+                  {profileSaved && <><Icon icon={Check} size={13} />资料已保存</>}
                 </span>
                 <button type="submit" className="button small primary" disabled={!displayName.trim()}>
                   {profileAction.busy ? "保存中…" : "保存资料"}
@@ -141,8 +203,42 @@ export function SettingsModal({ user }: { user: User }) {
 
         <AppearancePicker />
 
-        <section className="settings-section">
+        <section className="settings-section settings-preferences">
           <div className="settings-toggle-row">
+            <div className="settings-toggle-copy">
+              <strong><Icon icon={Bell} size={14} />桌面消息通知</strong>
+              <span>{notificationDescription}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notificationsChecked}
+              aria-label="桌面消息通知"
+              disabled={requestingPermission || notificationPermission === "unsupported" || notificationPermission === "denied"}
+              className="settings-switch"
+              onClick={() => void toggleNotifications()}
+            >
+              <span className="switch" />
+            </button>
+          </div>
+          <div className="settings-toggle-row settings-row-divided">
+            <div className="settings-toggle-copy">
+              <strong><Icon icon={Database} size={14} />本地离线缓存</strong>
+              <span>缓存近期会话与消息以加速冷启动（每会话最多 200 条），可随时清除。</span>
+            </div>
+            <div className="settings-cache-action">
+              {cacheCleared && <span className="meta success" aria-live="polite"><Icon icon={Check} size={13} />已清除</span>}
+              <button
+                type="button"
+                className="button small"
+                disabled={clearingCache}
+                onClick={() => void handleClearCache()}
+              >
+                {clearingCache ? "清除中…" : "清除缓存"}
+              </button>
+            </div>
+          </div>
+          <div className="settings-toggle-row settings-row-divided">
             <div className="settings-toggle-copy">
               <strong><Icon icon={Cpu} size={14} />Agent 扩展（预览）</strong>
               <span>开启后在侧栏与命令面板显示 Agent 中心和机器人协作入口。</span>

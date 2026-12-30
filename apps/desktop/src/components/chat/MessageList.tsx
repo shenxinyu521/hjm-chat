@@ -1,9 +1,12 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent,
+} from "react";
 import {
   ArrowDown, Check, CheckCheck, Clock3, Copy, Megaphone, Pencil, Reply, RotateCcw,
   SmilePlus, Undo2, X,
 } from "lucide-react";
 import type { Conversation, ReplyPreview } from "@hjm/protocol";
+import { useVirtualList } from "../../lib/useVirtualList";
 import { useChatStore } from "../../stores/chatStore";
 import { useUIStore } from "../../stores/uiStore";
 import { emptyTimeline, latestSeq, rowKey, type ChatMessage } from "../../stores/timeline";
@@ -13,6 +16,7 @@ import { RichBlockRenderer } from "./RichBlockRenderer";
 
 const quickEmojis = ["👍", "❤️", "😂", "🎉", "👀", "🙏"] as const;
 const recallWindowMs = 2 * 60 * 1000;
+const estimatedRowHeight = 78;
 
 function sameGroup(previous: ChatMessage | undefined, current: ChatMessage): boolean {
   if (!previous || previous.sender_kind === "system" || current.sender_kind === "system") return false;
@@ -25,12 +29,12 @@ function sameGroup(previous: ChatMessage | undefined, current: ChatMessage): boo
 }
 
 function ReplyQuote({ preview, directory, onJump }: {
-  preview: ReplyPreview; directory: Directory; onJump(id: string): void;
+  preview: ReplyPreview; directory: Directory; onJump(id: string, seq?: number): void;
 }) {
   const sender = directory.profile(preview.sender_kind, preview.sender_id ?? "");
   const text = preview.status === "recalled" ? "原消息已撤回" : (preview.plain_text || "富媒体消息");
   return (
-    <button type="button" className="reply-quote" onClick={() => onJump(preview.id)}>
+    <button type="button" className="reply-quote" onClick={() => onJump(preview.id, preview.seq)}>
       <span className="reply-quote-author">{sender.name}</span>
       <span className="reply-quote-text truncate">{text}</span>
     </button>
@@ -48,7 +52,7 @@ const MessageRow = memo(function MessageRow({
   disbanded: boolean;
   highlighted: boolean;
   directory: Directory;
-  onJump(id: string): void;
+  onJump(id: string, seq?: number): void;
 }) {
   const sender = directory.profile(message.sender_kind, message.sender_id ?? "");
   const retry = useChatStore((s) => s.retry);
@@ -71,7 +75,7 @@ const MessageRow = memo(function MessageRow({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  if (message.sender_kind === "system") return <div className="system-message">{message.plain_text}</div>;
+  if (message.sender_kind === "system") return <div className="system-message" data-message={message.id}>{message.plain_text}</div>;
   if (message.status === "recalled") {
     return (
       <div className="recalled-row" data-message={message.id}>
@@ -269,10 +273,72 @@ function AnnouncementBanner({ text }: { text: string }) {
   );
 }
 
+const VirtualMessageItem = memo(function VirtualMessageItem({
+  itemKey, start, index, message, previous, own, grouped, canModerate, disbanded,
+  highlighted, read, directory, onJump, onMeasure,
+}: {
+  itemKey: string;
+  start: number;
+  index: number;
+  message: ChatMessage;
+  previous?: ChatMessage;
+  own: boolean;
+  grouped: boolean;
+  canModerate: boolean;
+  disbanded: boolean;
+  highlighted: boolean;
+  read: boolean;
+  directory: Directory;
+  onJump(id: string, seq?: number): void;
+  onMeasure(key: string, height: number): void;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const node = rowRef.current;
+    if (!node) return;
+    const report = () => {
+      const height = node.getBoundingClientRect().height || node.offsetHeight;
+      if (height > 0) onMeasure(itemKey, height);
+    };
+    report();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(report);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [itemKey, onMeasure]);
+
+  return (
+    <div
+      ref={rowRef}
+      className="message-item virtual-row"
+      data-first={index === 0}
+      data-grouped={grouped}
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <DateDivider current={message.created_at} previous={previous?.created_at} />
+      <MessageRow
+        message={message}
+        own={own}
+        grouped={grouped}
+        canModerate={canModerate}
+        disbanded={disbanded}
+        highlighted={highlighted}
+        read={read}
+        directory={directory}
+        onJump={onJump}
+      />
+    </div>
+  );
+});
+
 export function MessageList({ conversation }: { conversation: Conversation }) {
   const id = conversation.id;
   const thread = useChatStore((s) => s.timelines[id] ?? emptyTimeline);
   const connection = useChatStore((s) => s.connection);
+  const storeHighlight = useChatStore((s) => s.highlightedMessageId);
+  const setStoreHighlight = useChatStore((s) => s.setHighlightedMessage);
+  const jumpToHistoryMessage = useChatStore((s) => s.jumpToMessage);
   const load = useChatStore((s) => s.loadMessages);
   const markRead = useChatStore((s) => s.markRead);
   const sidebarOpen = useUIStore((s) => s.sidebarOpen);
@@ -280,28 +346,94 @@ export function MessageList({ conversation }: { conversation: Conversation }) {
   const modalOpen = useUIStore((s) => s.modal !== null);
   const directory = useDirectory();
   const { messages, loading, earlier, error, hasMore } = thread;
-  const viewport = useRef<HTMLDivElement>(null);
+
+  const viewport = useRef<HTMLDivElement | null>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const pinned = useRef(!storeHighlight);
+  const jumping = useRef(false);
+  const anchor = useRef<{ key: string; offset: number } | null>(null);
   const highlightTimer = useRef<number | undefined>(undefined);
   const [away, setAway] = useState(false);
-  const [highlightedId, setHighlightedId] = useState("");
+  const [localHighlight, setLocalHighlight] = useState("");
+
+  const setViewportRef = useCallback((node: HTMLDivElement | null) => {
+    viewport.current = node;
+    setScrollElement(node);
+  }, []);
+
+  const keys = useMemo(() => messages.map((message) => rowKey(message)), [messages]);
+  const { items: virtualItems, totalSize: virtualTotalSize, offsetForIndex, measure } = useVirtualList({
+    keys, estimateSize: estimatedRowHeight, overscan: 10, scrollElement,
+  });
+  const offsetForIndexRef = useRef(offsetForIndex);
+  useLayoutEffect(() => {
+    offsetForIndexRef.current = offsetForIndex;
+  }, [offsetForIndex]);
+
   const newest = latestSeq(messages);
+  const behindTail = messages.length > 0 && newest > 0 && newest < conversation.last_seq;
+  const activeHighlight = storeHighlight || localHighlight;
   const readers = conversation.members?.filter((m) => m.actor_kind === "human" && m.actor_id !== directory.me) ?? [];
   const seen = readers.length ? Math.min(...readers.map((m) => m.last_read_seq)) : 0;
   const myRole = conversation.members?.find((m) => m.actor_kind === "human" && m.actor_id === directory.me)?.role ?? "";
   const canModerate = conversation.kind === "group" && canAdmin(myRole);
   const disbanded = Boolean(conversation.disbanded_at);
 
-  const jumpToMessage = useCallback((targetId: string) => {
-    const target = content.current?.querySelector<HTMLElement>(`[data-message="${targetId}"]`);
-    if (!target) return;
-    target.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    setHighlightedId(targetId);
+  const handleMeasure = useCallback((key: string, height: number) => {
+    const delta = measure(key, height);
+    if (delta !== 0 && !pinned.current && !jumping.current && viewport.current) {
+      viewport.current.scrollTop += delta;
+    }
+  }, [measure]);
+
+  const scrollToMessageIndex = useCallback((targetIndex: number, targetId: string) => {
+    const view = viewport.current;
+    if (!view || targetIndex < 0) return;
+    pinned.current = false;
+    jumping.current = true;
+    const trackTop = track.current?.offsetTop ?? 0;
+    const rowStart = offsetForIndexRef.current(targetIndex);
+    const targetTop = Math.max(0, trackTop + rowStart - Math.max(72, view.clientHeight * 0.32));
+    view.scrollTop = targetTop;
+    view.dispatchEvent(new Event("scroll"));
+    setAway(view.scrollHeight - view.scrollTop - view.clientHeight >= 80 || behindTail);
+    const refine = () => {
+      const node = content.current?.querySelector<HTMLElement>(`[data-message="${targetId}"]`);
+      if (node && typeof node.scrollIntoView === "function") {
+        node.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      jumping.current = false;
+    };
+    if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(refine);
+    else refine();
+  }, [behindTail]);
+
+  const jumpToMessage = useCallback((targetId: string, targetSeq?: number) => {
+    const targetIndex = messages.findIndex((message) => message.id === targetId);
+    if (targetIndex >= 0) {
+      setLocalHighlight(targetId);
+      scrollToMessageIndex(targetIndex, targetId);
+      window.clearTimeout(highlightTimer.current);
+      highlightTimer.current = window.setTimeout(() => setLocalHighlight(""), 1800);
+      return;
+    }
+    if (targetSeq && targetSeq > 0) {
+      void jumpToHistoryMessage(id, targetId, targetSeq);
+    }
+  }, [id, jumpToHistoryMessage, messages, scrollToMessageIndex]);
+
+  useLayoutEffect(() => {
+    if (!storeHighlight) return;
+    const targetIndex = messages.findIndex((message) => message.id === storeHighlight);
+    if (targetIndex < 0) return;
+    scrollToMessageIndex(targetIndex, storeHighlight);
     window.clearTimeout(highlightTimer.current);
-    highlightTimer.current = window.setTimeout(() => setHighlightedId(""), 1400);
-  }, []);
+    highlightTimer.current = window.setTimeout(() => {
+      setStoreHighlight(null);
+    }, 1800);
+  }, [messages, scrollToMessageIndex, setStoreHighlight, storeHighlight]);
 
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
 
@@ -314,23 +446,34 @@ export function MessageList({ conversation }: { conversation: Conversation }) {
   function toBottom() {
     const view = viewport.current;
     if (!view) return;
-    view.scrollTop = view.scrollHeight;
     pinned.current = true;
+    jumping.current = false;
     setAway(false);
+    if (behindTail || !thread.initialized) {
+      void load(id, false);
+      return;
+    }
+    view.scrollTop = view.scrollHeight;
+    view.dispatchEvent(new Event("scroll"));
     readVisible();
   }
 
   function onScroll() {
     const view = viewport.current;
     if (!view) return;
-    pinned.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
+    if (jumping.current) return;
+    pinned.current = !behindTail && view.scrollHeight - view.scrollTop - view.clientHeight < 80;
     setAway(!pinned.current);
     readVisible();
   }
 
   function loadEarlier() {
-    const row = content.current?.querySelector<HTMLElement>("[data-message]");
-    if (row) anchor.current = { row, top: row.offsetTop };
+    const firstItem = virtualItems[0];
+    if (firstItem) {
+      anchor.current = { key: firstItem.key, offset: firstItem.start };
+    } else if (messages[0]) {
+      anchor.current = { key: rowKey(messages[0]), offset: 0 };
+    }
     void load(id, true);
   }
 
@@ -338,24 +481,33 @@ export function MessageList({ conversation }: { conversation: Conversation }) {
     const view = viewport.current;
     if (!view) return;
     if (anchor.current && !earlier) {
-      const { row, top } = anchor.current;
-      if (row.isConnected) view.scrollTop += row.offsetTop - top;
+      const { key, offset } = anchor.current;
+      const nextIndex = messages.findIndex((message) => rowKey(message) === key);
+      if (nextIndex >= 0) {
+        const delta = offsetForIndexRef.current(nextIndex) - offset;
+        if (delta > 0) {
+          view.scrollTop += delta;
+          view.dispatchEvent(new Event("scroll"));
+        }
+      }
       anchor.current = null;
-    } else if (pinned.current && !anchor.current) {
+    } else if (pinned.current && !anchor.current && !jumping.current && !storeHighlight) {
       view.scrollTop = view.scrollHeight;
     }
-  }, [messages, earlier, loading]);
+  }, [messages, virtualTotalSize, earlier, loading, storeHighlight]);
 
   useLayoutEffect(() => {
     const view = viewport.current;
     if (!view || !content.current || typeof ResizeObserver === "undefined") return;
     const resize = new ResizeObserver(() => {
-      if (pinned.current && !anchor.current) view.scrollTop = view.scrollHeight;
+      if (pinned.current && !anchor.current && !jumping.current && !storeHighlight) {
+        view.scrollTop = view.scrollHeight;
+      }
     });
     resize.observe(view);
     resize.observe(content.current);
     return () => resize.disconnect();
-  }, []);
+  }, [storeHighlight]);
 
   useEffect(() => {
     readVisible();
@@ -373,7 +525,7 @@ export function MessageList({ conversation }: { conversation: Conversation }) {
         <AnnouncementBanner key={conversation.announcement} text={conversation.announcement} />
       )}
       <div className="message-scroll-shell">
-        <div ref={viewport} className="message-viewport" role="region" aria-label="消息记录" onScroll={onScroll}>
+        <div ref={setViewportRef} className="message-viewport" role="region" aria-label="消息记录" onScroll={onScroll}>
           <div ref={content} className="messages">
             {hasMore && !error && (
               <button className="load-more" disabled={earlier} onClick={loadEarlier}>
@@ -389,30 +541,43 @@ export function MessageList({ conversation }: { conversation: Conversation }) {
                 </>}
               </div>
             )}
-            {messages.map((message, index) => {
-              const previous = messages[index - 1];
-              const own = message.sender_kind === "human" && message.sender_id === directory.me;
-              const grouped = sameGroup(previous, message);
-              return (
-                <div key={rowKey(message)} className="message-item" data-grouped={grouped}>
-                  <DateDivider current={message.created_at} previous={previous?.created_at} />
-                  <MessageRow
-                    message={message}
-                    own={own}
-                    grouped={grouped}
-                    canModerate={canModerate}
-                    disbanded={disbanded}
-                    highlighted={highlightedId === message.id}
-                    read={own && !!message.seq && seen >= message.seq}
-                    directory={directory}
-                    onJump={jumpToMessage}
-                  />
-                </div>
-              );
-            })}
+            {messages.length > 0 && (
+              <div ref={track} className="message-virtual-track" style={{ height: virtualTotalSize }}>
+                {virtualItems.map((item) => {
+                  const message = messages[item.index]!;
+                  const previous = messages[item.index - 1];
+                  const own = message.sender_kind === "human" && message.sender_id === directory.me;
+                  const grouped = sameGroup(previous, message);
+                  return (
+                    <VirtualMessageItem
+                      key={item.key}
+                      itemKey={item.key}
+                      start={item.start}
+                      index={item.index}
+                      message={message}
+                      previous={previous}
+                      own={own}
+                      grouped={grouped}
+                      canModerate={canModerate}
+                      disbanded={disbanded}
+                      highlighted={activeHighlight === message.id}
+                      read={own && !!message.seq && seen >= message.seq}
+                      directory={directory}
+                      onJump={jumpToMessage}
+                      onMeasure={handleMeasure}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-        {away && <button className="jump" onClick={toBottom}><Icon icon={ArrowDown} size={14} />回到底部</button>}
+        {(away || behindTail) && (
+          <button className="jump" onClick={toBottom}>
+            <Icon icon={ArrowDown} size={14} />
+            {behindTail ? "回到最新消息" : "回到底部"}
+          </button>
+        )}
       </div>
     </div>
   );
