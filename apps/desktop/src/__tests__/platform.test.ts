@@ -68,7 +68,7 @@ describe("Web platform", () => {
     ["https://chat.example.org:8443/app#chat", "wss://chat.example.org:8443"],
   ])("uses the origin of %s without invoking native commands", async (url, wsBaseUrl) => {
     vi.stubGlobal("location", new URL(url));
-    await expect(getAppMeta()).resolves.toEqual({ version: "1.0.0", platform: "web" });
+    await expect(getAppMeta()).resolves.toEqual({ version: "1.1.0", platform: "web" });
     await expect(getServerEndpoints()).resolves.toEqual({ apiBaseUrl: "", wsBaseUrl });
     await expect(syncNativeWindowTheme("dark")).resolves.toBeUndefined();
     expect(invoke).not.toHaveBeenCalled();
@@ -135,11 +135,11 @@ describe("Tauri platform", () => {
     for (const payload of [null, 1, {}, ["open-search"], "quit", "open-search ", "OPEN-SETTINGS"]) {
       emit(payload);
     }
-    for (const action of ["open-settings", "toggle-sidebar", "open-search"]) emit(action);
+    for (const action of ["open-settings", "toggle-sidebar", "open-search", "check-updates"]) emit(action);
     unsubscribe();
     unsubscribe();
     emit("open-search");
-    expect(listener.mock.calls).toEqual([["open-settings"], ["toggle-sidebar"], ["open-search"]]);
+    expect(listener.mock.calls).toEqual([["open-settings"], ["toggle-sidebar"], ["open-search"], ["check-updates"]]);
     expect(stop).toHaveBeenCalledOnce();
   });
 
@@ -257,7 +257,7 @@ describe("Tauri platform", () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     localStorage.setItem(webKey, "web-only");
     invoke.mockRejectedValue(new Error("IPC failure with sensitive data"));
-    await expect(getAppMeta()).resolves.toEqual({ version: "1.0.0", platform: "web" });
+    await expect(getAppMeta()).resolves.toEqual({ version: "1.1.0", platform: "web" });
     await expect(getServerEndpoints()).resolves.toEqual({
       apiBaseUrl: "https://chat.sunwell.best",
       wsBaseUrl: "wss://chat.sunwell.best",
@@ -275,7 +275,7 @@ describe("Tauri platform", () => {
 
   it("keeps the promised result types for malformed native replies", async () => {
     invoke.mockResolvedValue({ version: 1, api_base_url: null });
-    expect(await getAppMeta()).toEqual({ version: "1.0.0", platform: "web" });
+    expect(await getAppMeta()).toEqual({ version: "1.1.0", platform: "web" });
     expect(await getServerEndpoints()).toEqual({
       apiBaseUrl: "https://chat.sunwell.best", wsBaseUrl: "wss://chat.sunwell.best",
     });

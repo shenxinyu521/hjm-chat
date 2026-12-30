@@ -62,6 +62,8 @@ services:
     depends_on:
       hjm-server:
         condition: service_healthy
+    volumes:
+      - ${RELEASES_DIR:-./releases}:/srv/releases:ro
     ports:
       - "${WG_BIND_IP:-10.68.0.2}:${HTTP_PORT:-18790}:80"
 

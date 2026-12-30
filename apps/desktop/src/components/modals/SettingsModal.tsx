@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Bell, Camera, Check, ChevronRight, Cpu, Database, KeyRound, Laptop, LogOut } from "lucide-react";
+import {
+  ArrowUpRight, Bell, Camera, Check, ChevronRight, Cpu, Database, Download,
+  FileText, KeyRound, Laptop, LogOut, RefreshCw, RotateCw,
+} from "lucide-react";
 import type { User } from "@hjm/protocol";
 import { requestNotificationPermission } from "../../lib/platform";
+import { DOWNLOAD_PORTAL_URL, formatBytes } from "../../lib/updater";
 import { api, useAuthStore } from "../../stores/authStore";
 import { useChatStore } from "../../stores/chatStore";
 import { useUIStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { HealthBar } from "../../HealthBar";
 import { AppearancePicker } from "../AppearancePicker";
 import { Avatar, ErrorLine, Icon, IdPill, Spinner, useAction } from "../common";
@@ -24,7 +29,16 @@ export function SettingsModal({ user }: { user: User }) {
   const setAgentsEnabled = useUIStore((s) => s.setAgentsEnabled);
   const notificationsEnabled = useUIStore((s) => s.notificationsEnabled);
   const setNotificationsEnabled = useUIStore((s) => s.setNotificationsEnabled);
+  const openModal = useUIStore((s) => s.open);
   const clearCache = useChatStore((s) => s.clearCache);
+  const currentVersion = useUpdateStore((s) => s.currentVersion);
+  const updateStatus = useUpdateStore((s) => s.status);
+  const availableUpdate = useUpdateStore((s) => s.available);
+  const updateProgress = useUpdateStore((s) => s.progress);
+  const updateError = useUpdateStore((s) => s.error);
+  const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
+  const downloadAndInstall = useUpdateStore((s) => s.downloadAndInstall);
+  const relaunchApp = useUpdateStore((s) => s.relaunch);
   const directory = useDirectory();
 
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -312,6 +326,99 @@ export function SettingsModal({ user }: { user: User }) {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="settings-section about-update-section">
+          <div className="split">
+            <h3><Icon icon={Download} size={14} />关于与更新</h3>
+            <span className="version-chip">v{currentVersion}</span>
+          </div>
+          <div className="about-update-actions">
+            <button
+              type="button"
+              className="button small"
+              disabled={updateStatus === "checking" || updateStatus === "downloading" || updateStatus === "installing"}
+              onClick={() => void checkForUpdates()}
+            >
+              <Icon icon={RefreshCw} size={13} className={updateStatus === "checking" ? "spin" : ""} />
+              {updateStatus === "checking" ? "检查中…" : "检查更新"}
+            </button>
+            <button type="button" className="button small" onClick={() => openModal("changelog")}>
+              <Icon icon={FileText} size={13} />更新日志
+            </button>
+            <a
+              className="link about-portal-link"
+              href={DOWNLOAD_PORTAL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              官网下载页<Icon icon={ArrowUpRight} size={12} />
+            </a>
+          </div>
+          {updateStatus === "up_to_date" && (
+            <p className="meta success about-update-status" role="status">
+              <Icon icon={Check} size={13} />当前已是最新版本
+            </p>
+          )}
+          {updateStatus === "error" && (
+            <ErrorLine retry={() => void checkForUpdates()}>{updateError}</ErrorLine>
+          )}
+          {availableUpdate && (updateStatus === "available" || updateStatus === "downloading" || updateStatus === "installing" || updateStatus === "ready") && (
+            <div className="update-card" role="region" aria-label="发现新版本">
+              <div className="update-card-head">
+                <strong>发现新版本 v{availableUpdate.version}</strong>
+                {availableUpdate.date && <time>{availableUpdate.date.slice(0, 10)}</time>}
+              </div>
+              {availableUpdate.notes && (
+                <pre className="update-card-notes">{availableUpdate.notes}</pre>
+              )}
+              {(updateStatus === "downloading" || updateStatus === "installing") && (
+                <div className="update-progress" role="progressbar"
+                  aria-valuenow={updateProgress.percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="update-progress-track">
+                    <div
+                      className="update-progress-bar"
+                      style={{ width: `${updateProgress.percent ?? 12}%` }}
+                      data-indeterminate={updateProgress.percent === null}
+                    />
+                  </div>
+                  <span className="update-progress-meta">
+                    {updateStatus === "installing"
+                      ? "正在校验签名并安装…"
+                      : updateProgress.total
+                        ? `${updateProgress.percent ?? 0}% · ${formatBytes(updateProgress.downloaded)} / ${formatBytes(updateProgress.total)}`
+                        : `已下载 ${formatBytes(updateProgress.downloaded)}`}
+                  </span>
+                </div>
+              )}
+              <div className="update-card-actions">
+                {updateStatus === "ready" ? (
+                  <button type="button" className="button small primary" onClick={() => void relaunchApp()}>
+                    <Icon icon={RotateCw} size={13} />立即重启以完成更新
+                  </button>
+                ) : availableUpdate.canInstall ? (
+                  <button
+                    type="button"
+                    className="button small primary"
+                    disabled={updateStatus === "downloading" || updateStatus === "installing"}
+                    onClick={() => void downloadAndInstall()}
+                  >
+                    <Icon icon={Download} size={13} />
+                    {updateStatus === "downloading" ? "下载中…" : updateStatus === "installing" ? "安装中…" : "立即下载并安装"}
+                  </button>
+                ) : (
+                  <a
+                    className="button small primary"
+                    href={availableUpdate.downloadUrl ?? DOWNLOAD_PORTAL_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    前往官网下载<Icon icon={ArrowUpRight} size={13} />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         <HealthBar />

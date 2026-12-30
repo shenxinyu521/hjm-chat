@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useSocialStore } from "./socialStore";
 
-export type Modal = "commands" | "friends" | "group" | "agents" | "settings" | "admin";
+export type Modal = "commands" | "friends" | "group" | "agents" | "settings" | "admin" | "changelog";
 
 const agentsKey = "hjm-chat.agents-enabled";
 const notificationsKey = "hjm-chat.notifications-enabled";

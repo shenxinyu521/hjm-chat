@@ -3,6 +3,8 @@
 .worktrees
 .data
 .DS_Store
+dist-release
+deploy/releases
 node_modules
 **/node_modules
 dist

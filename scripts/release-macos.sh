@@ -23,13 +23,24 @@ for tool in node pnpm cargo go hdiutil shasum lipo codesign /usr/libexec/PlistBu
   command -v "$tool" >/dev/null || fail "找不到 ${tool}，请检查 macOS 构建环境"
 done
 
-version=1.0.0
 tauri_dir=apps/desktop/src-tauri
+version=$(node -p 'require("./apps/desktop/package.json").version')
+tauri_version=$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')
+cargo_version=$(awk -F'"' '/^version *= *"/{print $2; exit}' "$tauri_dir/Cargo.toml")
+[[ -n "$version" ]] || fail "无法读取 apps/desktop/package.json 版本号"
+[[ "$tauri_version" == "$version" ]] || fail "tauri.conf.json 版本 ($tauri_version) 与 package.json ($version) 不一致"
+[[ "$cargo_version" == "$version" ]] || fail "Cargo.toml 版本 ($cargo_version) 与 package.json ($version) 不一致"
+
 bundle="$tauri_dir/target/release/bundle"
 app="$bundle/macos/HJM·CHAT.app"
 plist="$app/Contents/Info.plist"
-[[ $(node -p 'require("./apps/desktop/package.json").version') == "$version" ]] ||
-  fail "桌面端 package.json 版本应为 $version"
+release_origin="${HJM_RELEASE_ORIGIN:-https://chat.sunwell.best}"
+release_origin="${release_origin%/}"
+
+echo "目标发布版本 v${version}（下载与更新源：${release_origin}/releases/）"
+
+node scripts/build-changelog.mjs --check || fail "CHANGELOG.md 与内置 changelog.json 不同步，请先运行 node scripts/build-changelog.mjs"
+release_notes=$(node scripts/build-changelog.mjs --notes "$version") || fail "CHANGELOG.md 缺少版本 ${version} 的更新日志"
 
 if [[ $skip_tests == false ]]; then
   echo "运行 Go、TypeScript 工作区和 Rust 全量验收"
@@ -53,32 +64,41 @@ else
 fi
 
 if [[ -n ${HJM_SERVER_URL:-} ]]; then
-  # Only log the origin. Never print credentials, query parameters or fragments.
   node -e '
     const url = URL.parse(process.env.HJM_SERVER_URL);
     if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
       console.warn("HJM_SERVER_URL 无效，运行时默认连接 https://chat.sunwell.best");
     } else {
       console.log("HJM_SERVER_URL 指定的自定义后端源 " + url.origin);
-      console.warn("提示：HJM_SERVER_URL 在客户端运行时读取；如非 chat.sunwell.best 或回环地址，请确认 tauri.conf.json CSP 已放行。");
     }'
 else
   echo "默认云端后端 https://chat.sunwell.best"
 fi
 
+# Tauri Updater Ed25519 signing key (strictly local, never committed to git).
+if [[ -z ${TAURI_SIGNING_PRIVATE_KEY:-} ]]; then
+  key_path="${HJM_UPDATER_KEY_PATH:-$HOME/.tauri/hjm-chat.key}"
+  if [[ -f "$key_path" ]]; then
+    TAURI_SIGNING_PRIVATE_KEY=$(cat "$key_path")
+    export TAURI_SIGNING_PRIVATE_KEY
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    echo "已加载本地 Ed25519 在线更新签名私钥（${key_path}）"
+  else
+    fail "未找到在线更新签名私钥 ${key_path}，且未设置 TAURI_SIGNING_PRIVATE_KEY"
+  fi
+fi
+
 # Sign the app before it enters the DMG. '-' selects local ad-hoc signing.
 export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
 if [[ $APPLE_SIGNING_IDENTITY == - ]]; then
-  # Local builds must not submit an ad-hoc app using inherited Apple credentials.
   unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
-  echo "使用 ad-hoc 签名，仅供本机验收"
+  echo "使用 ad-hoc 签名（在线更新使用 Ed25519 独立验签）"
 else
   echo "使用 APPLE_SIGNING_IDENTITY 指定的签名身份"
 fi
 
 marker=$(mktemp -t hjm-macos)
 trap 'rm -f "$marker"' EXIT
-# Tauri's non-interactive DMG mode avoids requiring Finder automation permission.
 CI="${CI:-true}" pnpm --filter @hjm/desktop tauri build --bundles "$targets"
 
 [[ -f "$plist" && "$plist" -nt "$marker" ]] || fail "未找到本次构建的 $plist"
@@ -108,27 +128,110 @@ host_arch=$(uname -m)
 [[ " $archs " == *" $host_arch "* ]] || fail "二进制架构 $archs 不包含本机架构 $host_arch"
 echo "  $executable 架构 $archs"
 if ! codesign --verify --deep --strict "$app"; then
-  if [[ $APPLE_SIGNING_IDENTITY == - ]]; then
-    fail "本地 ad-hoc 签名未通过严格校验，请检查上方 codesign 诊断，不可分发此包"
-  fi
-  fail "指定身份的签名校验失败，不可分发此包"
+  fail "签名未通过严格校验，请检查上方 codesign 诊断，不可分发此包"
 fi
 echo "  codesign 严格校验通过"
+
+# Locate Tauri updater tarball & signature.
+updater_tar="$bundle/macos/HJM·CHAT.app.tar.gz"
+updater_sig="$bundle/macos/HJM·CHAT.app.tar.gz.sig"
+[[ -f "$updater_tar" && "$updater_tar" -nt "$marker" ]] || fail "未生成在线更新包 $updater_tar"
+[[ -f "$updater_sig" && "$updater_sig" -nt "$marker" ]] || fail "未生成在线更新签名 $updater_sig"
 
 if [[ $targets == app,dmg ]]; then
   shopt -s nullglob
   images=("$bundle/dmg/HJM·CHAT_${version}_"*.dmg)
   [[ ${#images[@]} == 1 && -f "${images[0]}" && "${images[0]}" -nt "$marker" ]] ||
     fail "无法唯一定位本次构建的 $bundle/dmg/HJM·CHAT_${version}_*.dmg"
-  echo "校验 ${images[0]}"
-  hdiutil verify "${images[0]}"
+  dmg_src="${images[0]}"
+  echo "校验 ${dmg_src}"
+  hdiutil verify "$dmg_src"
+
+  # Stage clean ASCII-named release artifacts for GitHub Releases & /releases/.
+  stage_dir="dist-release/v${version}"
+  rm -rf "$stage_dir"
+  mkdir -p "$stage_dir"
+
+  dmg_name="HJM-CHAT_${version}_aarch64.dmg"
+  tar_name="HJM-CHAT_${version}_aarch64.app.tar.gz"
+  sig_name="${tar_name}.sig"
+
+  cp "$dmg_src" "$stage_dir/$dmg_name"
+  cp "$updater_tar" "$stage_dir/$tar_name"
+  cp "$updater_sig" "$stage_dir/$sig_name"
+
   (
-    cd "$bundle/dmg"
-    shasum -a 256 "${images[0]##*/}" > SHA256SUMS.txt
+    cd "$stage_dir"
+    shasum -a 256 "$dmg_name" "$tar_name" > SHA256SUMS.txt
     shasum -a 256 -c SHA256SUMS.txt
   )
-  echo "校验清单 $bundle/dmg/SHA256SUMS.txt"
-  cat "$bundle/dmg/SHA256SUMS.txt"
+
+  # Keep bundle/dmg/SHA256SUMS.txt updated as well.
+  (
+    cd "$bundle/dmg"
+    shasum -a 256 "${dmg_src##*/}" > SHA256SUMS.txt
+    shasum -a 256 -c SHA256SUMS.txt
+  )
+
+  node scripts/build-changelog.mjs --out "$stage_dir/changelog.json"
+
+  pub_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+  dmg_sha=$(awk -v f="$dmg_name" '$2 == f { print $1 }' "$stage_dir/SHA256SUMS.txt")
+  dmg_size=$(stat -f%z "$stage_dir/$dmg_name")
+  tar_size=$(stat -f%z "$stage_dir/$tar_name")
+  sig_content=$(tr -d '\r\n' < "$stage_dir/$sig_name")
+
+  VERSION="$version" \
+  PUB_DATE="$pub_date" \
+  NOTES="$release_notes" \
+  RELEASE_ORIGIN="$release_origin" \
+  DMG_NAME="$dmg_name" \
+  DMG_SHA="$dmg_sha" \
+  DMG_SIZE="$dmg_size" \
+  TAR_NAME="$tar_name" \
+  TAR_SIZE="$tar_size" \
+  SIG_CONTENT="$sig_content" \
+  STAGE_DIR="$stage_dir" \
+  node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const v = process.env.VERSION;
+    const origin = process.env.RELEASE_ORIGIN;
+    const latest = {
+      version: v,
+      notes: process.env.NOTES,
+      pub_date: process.env.PUB_DATE,
+      platforms: {
+        "darwin-aarch64": {
+          signature: process.env.SIG_CONTENT,
+          url: `${origin}/releases/v${v}/${process.env.TAR_NAME}`,
+        },
+      },
+    };
+    const manifest = {
+      version: v,
+      pub_date: process.env.PUB_DATE,
+      min_macos: "13.0",
+      notes: process.env.NOTES,
+      dmg: {
+        filename: process.env.DMG_NAME,
+        url: `/releases/v${v}/${process.env.DMG_NAME}`,
+        size_bytes: Number(process.env.DMG_SIZE),
+        sha256: process.env.DMG_SHA,
+      },
+      checksums_url: `/releases/v${v}/SHA256SUMS.txt`,
+      updater: {
+        filename: process.env.TAR_NAME,
+        url: `/releases/v${v}/${process.env.TAR_NAME}`,
+        size_bytes: Number(process.env.TAR_SIZE),
+      },
+    };
+    fs.writeFileSync(path.join(process.env.STAGE_DIR, "latest.json"), JSON.stringify(latest, null, 2) + "\n");
+    fs.writeFileSync(path.join(process.env.STAGE_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  '
+
+  echo "已生成标准化发布目录 ${stage_dir}："
+  ls -lh "$stage_dir"
 fi
 
-echo "HJM·CHAT $version ($archs) 构建与本地校验完成 [$targets]"
+echo "HJM·CHAT ${version} (${archs}) 构建、签名与校验完成 [${targets}]"

@@ -2,7 +2,7 @@ import { invoke, isTauri as hasTauriRuntime } from "@tauri-apps/api/core";
 
 export type ResolvedTheme = "dark" | "light";
 export type ThemePreference = "system" | ResolvedTheme;
-export type NativeAction = "open-settings" | "toggle-sidebar" | "open-search";
+export type NativeAction = "open-settings" | "toggle-sidebar" | "open-search" | "check-updates";
 
 const themeKey = "hjm-chat.theme";
 const secretPrefix = "hjm-chat.secret.";
@@ -45,7 +45,7 @@ export async function getAppMeta(): Promise<AppMeta> {
     const meta = await invokeSafely("get_app_meta");
     if (typeof meta?.version === "string" && typeof meta.platform === "string") return meta;
   }
-  return { version: "1.0.0", platform: "web" };
+  return { version: "1.1.0", platform: "web" };
 }
 
 // An opaque body hides NSVisualEffectView even with a transparent WKWebView.
@@ -196,7 +196,12 @@ export function onNativeAction(listener: (action: NativeAction) => void): () => 
     if (!active) return;
     const stop = await listen<unknown>("native:action", ({ payload }) => {
       if (!active) return;
-      if (payload === "open-settings" || payload === "toggle-sidebar" || payload === "open-search") {
+      if (
+        payload === "open-settings" ||
+        payload === "toggle-sidebar" ||
+        payload === "open-search" ||
+        payload === "check-updates"
+      ) {
         void runPlatformCallback(() => listener(payload));
       }
     }, { target: "main" });

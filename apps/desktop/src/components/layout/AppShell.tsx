@@ -9,6 +9,7 @@ import { socket, useChatStore } from "../../stores/chatStore";
 import { useSocialStore } from "../../stores/socialStore";
 import { isMuted, totalUnread } from "../../stores/timeline";
 import { useUIStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
 import { Avatar, ErrorLine, Icon, IconButton, IdPill, Spinner } from "../common";
@@ -16,6 +17,7 @@ import { canAdmin, useDirectory } from "../directory";
 import { InspectorPane } from "../inspector/InspectorPane";
 import { AdminDrawer } from "../modals/AdminDrawer";
 import { AgentsModal } from "../modals/AgentsModal";
+import { ChangelogModal } from "../modals/ChangelogModal";
 import { CommandPalette } from "../modals/CommandPalette";
 import { Lightbox } from "../modals/Lightbox";
 import { SettingsModal } from "../modals/SettingsModal";
@@ -146,6 +148,13 @@ export function AppShell({ user }: { user: User }) {
     void setDockBadge(0);
   }, []);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void useUpdateStore.getState().init();
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => onNativeAction((action) => {
     if (action === "toggle-sidebar") {
       toggleSidebar();
@@ -153,7 +162,10 @@ export function AppShell({ user }: { user: User }) {
     }
     if (useSocialStore.getState().secret) return;
     if (action === "open-settings") open("settings");
-    else if (action === "open-search") open(useUIStore.getState().modal === "commands" ? null : "commands");
+    else if (action === "check-updates") {
+      open("settings");
+      void useUpdateStore.getState().checkForUpdates();
+    } else if (action === "open-search") open(useUIStore.getState().modal === "commands" ? null : "commands");
   }), [open, toggleSidebar]);
 
   useEffect(() => {
@@ -225,6 +237,7 @@ export function AppShell({ user }: { user: User }) {
       {(modal === "friends" || modal === "group") && <SocialModal initialGroup={modal === "group"} user={user} />}
       {modal === "agents" && agentsEnabled && <AgentsModal user={user} />}
       {modal === "settings" && <SettingsModal user={user} />}
+      {modal === "changelog" && <ChangelogModal />}
       {modal === "admin" && canAdmin(user.role) && <AdminDrawer user={user} />}
       <WelcomeChatNoModal />
       <Lightbox />

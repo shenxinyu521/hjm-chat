@@ -42,6 +42,10 @@ fn app_context() -> tauri::Context<tauri::Wry> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
     let builder = builder.setup(|app| {
         use tauri::Manager;
@@ -100,12 +104,35 @@ mod tests {
         assert_eq!(config.product_name.as_deref(), Some("HJM·CHAT"));
         assert_eq!(config.identifier, "com.hjmchat.desktop");
         assert_eq!(config.version.as_deref(), Some(get_app_meta().version));
-        assert_eq!(config.version.as_deref(), Some("1.0.0"));
+        assert_eq!(config.version.as_deref(), Some("1.1.0"));
         assert!(config.bundle.active);
 
         // generate_context! omits build-only macOS settings from the runtime config.
         let release: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))
             .expect("valid Tauri release configuration");
+        assert!(matches!(
+            release.bundle.create_updater_artifacts,
+            tauri::utils::config::Updater::Bool(true)
+        ));
+        let updater = release
+            .plugins
+            .0
+            .get("updater")
+            .expect("updater plugin configuration");
+        assert!(
+            updater
+                .get("pubkey")
+                .and_then(|v| v.as_str())
+                .is_some_and(|key| !key.is_empty())
+        );
+        assert!(
+            updater
+                .get("endpoints")
+                .and_then(|v| v.as_array())
+                .is_some_and(|items| items
+                    .iter()
+                    .any(|item| item.as_str() == Some("https://chat.sunwell.best/releases/latest.json")))
+        );
         assert_eq!(
             release.bundle.macos.minimum_system_version.as_deref(),
             Some("13.0")
@@ -191,6 +218,9 @@ mod tests {
             "secure_store_get",
             "secure_store_set",
             "secure_store_delete",
+            "plugin:updater|check",
+            "plugin:updater|download_and_install",
+            "plugin:process|restart",
         ] {
             let allowed = |window, origin| {
                 acl.resolve_access(command, window, window, origin)
@@ -210,6 +240,7 @@ mod tests {
             "plugin:window|show",
             "plugin:window|unminimize",
             "plugin:window|set_focus",
+            "plugin:process|exit",
         ] {
             assert!(
                 acl.resolve_access(command, "main", "main", &Origin::Local)

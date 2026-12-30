@@ -1,13 +1,14 @@
 import { memo, useEffect, useState, type MouseEvent } from "react";
 import {
-  Bell, BellOff, Command, Cpu, EyeOff, MoreHorizontal, PanelLeftClose, Pin, PinOff,
-  Search, Settings, ShieldCheck, SquarePen, UsersRound,
+  ArrowUpCircle, Bell, BellOff, Command, Cpu, EyeOff, MoreHorizontal, PanelLeftClose, Pin, PinOff,
+  Search, Settings, ShieldCheck, SquarePen, UsersRound, X,
 } from "lucide-react";
 import type { Conversation, User } from "@hjm/protocol";
 import { useChatStore } from "../../stores/chatStore";
 import { useSocialStore } from "../../stores/socialStore";
 import { isMuted, isPinned, unread } from "../../stores/timeline";
 import { useUIStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { Avatar, BrandMark, ErrorLine, Icon, IconButton, Spinner } from "../common";
 import { canAdmin, timeLabel, useDirectory, type Directory } from "../directory";
 
@@ -128,6 +129,10 @@ export function Sidebar({ user }: { user: User }) {
   const agentError = useSocialStore((s) => s.agentError);
   const pending = useSocialStore((s) => s.requests.filter(({ friendship }) =>
     friendship.addressee_id === user.id && friendship.status === "pending").length);
+  const availableUpdate = useUpdateStore((s) => s.available);
+  const dismissedVersion = useUpdateStore((s) => s.dismissedVersion);
+  const dismissBanner = useUpdateStore((s) => s.dismissBanner);
+  const showUpdatePill = !!availableUpdate && dismissedVersion !== availableUpdate.version;
 
   useEffect(() => {
     if (!menuId) return;
@@ -225,6 +230,17 @@ export function Sidebar({ user }: { user: User }) {
             </button>
           )}
         </div>
+        {showUpdatePill && (
+          <div className="sidebar-update-pill" role="status">
+            <button type="button" className="sidebar-update-trigger" onClick={() => open("settings")}>
+              <Icon icon={ArrowUpCircle} size={14} />
+              <span className="truncate">新版本 v{availableUpdate.version} 可用</span>
+            </button>
+            <button type="button" className="sidebar-update-close" aria-label="忽略此次更新提醒" onClick={dismissBanner}>
+              <Icon icon={X} size={12} />
+            </button>
+          </div>
+        )}
         <button className="account" onClick={() => open("settings")} aria-label="设置" title="设置">
           <Avatar person={directory.profile("human", user.id)} size="small" />
           <span className="account-copy">

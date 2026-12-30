@@ -48,6 +48,7 @@ pub(super) fn focus_main_window(app: AppHandle) -> Result<(), String> {
 
 #[cfg(any(target_os = "macos", test))]
 mod menu {
+    pub(super) const CHECK_UPDATES: &str = "app-check-updates";
     pub(super) const SETTINGS: &str = "app-settings";
     pub(super) const SEARCH: &str = "view-search";
     pub(super) const SIDEBAR: &str = "view-sidebar";
@@ -65,6 +66,7 @@ mod menu {
 
     pub(super) fn parse_native_action(id: &str) -> Option<Action> {
         match id {
+            CHECK_UPDATES => Some(Action::Emit("check-updates")),
             SETTINGS => Some(Action::Emit("open-settings")),
             SEARCH | TRAY_SEARCH => Some(Action::Emit("open-search")),
             SIDEBAR => Some(Action::Emit("toggle-sidebar")),
@@ -85,8 +87,10 @@ pub(super) fn install_menu(app: &tauri::App) -> tauri::Result<()> {
         version: Some(app.package_info().version.to_string()),
         ..Default::default()
     };
+    let check_updates = MenuItem::with_id(app, menu::CHECK_UPDATES, "检查更新…", true, None::<&str>)?;
     let application = SubmenuBuilder::new(app, "HJM·CHAT")
         .about_with_text("关于 HJM·CHAT", Some(about))
+        .item(&check_updates)
         .separator()
         .item(&shortcut(menu::SETTINGS, "设置…", "CmdOrCtrl+,")?)
         .separator()
@@ -222,6 +226,7 @@ mod tests {
     #[test]
     fn maps_only_known_menu_ids_to_frontend_actions() {
         for (id, payload) in [
+            (CHECK_UPDATES, "check-updates"),
             (SETTINGS, "open-settings"),
             (SEARCH, "open-search"),
             (TRAY_SEARCH, "open-search"),
