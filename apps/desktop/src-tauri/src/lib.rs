@@ -100,6 +100,19 @@ mod tests {
         assert_eq!(config.product_name.as_deref(), Some("HJM·CHAT"));
         assert_eq!(config.identifier, "com.hjmchat.desktop");
         assert_eq!(config.version.as_deref(), Some(get_app_meta().version));
+        assert_eq!(config.version.as_deref(), Some("1.0.0"));
+        assert!(config.bundle.active);
+
+        // generate_context! omits build-only macOS settings from the runtime config.
+        let release: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid Tauri release configuration");
+        assert_eq!(
+            release.bundle.macos.minimum_system_version.as_deref(),
+            Some("13.0")
+        );
+        assert_eq!(release.bundle.category.as_deref(), Some("SocialNetworking"));
+        assert!(release.bundle.macos.signing_identity.is_none());
+
         assert_eq!(config.app.windows.len(), 1);
         let main = &config.app.windows[0];
         assert_eq!(main.label, "main");

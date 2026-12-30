@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -17,6 +19,8 @@ import (
 type RouterOptions struct {
 	DB             Pinger
 	AllowedOrigins []string
+	TrustedProxies []netip.Prefix
+	RateLimitRPM   int
 	Services       *service.Services
 	ClientWS       *ws.Client
 
@@ -35,7 +39,7 @@ type RouterOptions struct {
 
 func NewRouter(opts RouterOptions) http.Handler {
 	r := chi.NewRouter()
-	r.Use(cors(opts.AllowedOrigins))
+	r.Use(RequestID, SecurityHeaders, withClientIP(opts.TrustedProxies), AccessLog, Recoverer, cors(opts.AllowedOrigins))
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, http.StatusNotFound, "not_found", "Route not found")
 	})
@@ -47,7 +51,11 @@ func NewRouter(opts RouterOptions) http.Handler {
 	r.Group(func(rest chi.Router) {
 		rest.Use(middleware.Timeout(15*time.Second), noStore)
 		rest.Get("/api/v1/healthz", Health(opts.DB))
-		mountAuth(rest, opts.Services.Auth)
+		publicAuth := rest
+		if opts.RateLimitRPM > 0 {
+			publicAuth = rest.With(NewRateLimiter(opts.RateLimitRPM, time.Now).limitAuth)
+		}
+		mountAuth(publicAuth, opts.Services.Auth)
 		rest.Group(func(protected chi.Router) {
 			protected.Use(require)
 			mountAccount(protected, opts.Services.Auth)
@@ -85,7 +93,18 @@ func cors(origins []string) func(http.Handler) http.Handler {
 			if origin != "" && slices.Contains(allowed, origin) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, Retry-After")
+				headers := "Authorization, Content-Type"
+				if r.Method == http.MethodOptions {
+					w.Header().Add("Vary", "Access-Control-Request-Headers")
+					for name := range strings.SplitSeq(r.Header.Get("Access-Control-Request-Headers"), ",") {
+						if strings.EqualFold(strings.TrimSpace(name), "X-Request-ID") {
+							headers += ", X-Request-ID"
+							break
+						}
+					}
+				}
+				w.Header().Set("Access-Control-Allow-Headers", headers)
 			} else if origin != "" && r.Method == http.MethodOptions {
 				writeFailure(w, r, http.StatusForbidden, "forbidden", "Origin not allowed")
 				return

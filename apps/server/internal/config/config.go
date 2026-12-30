@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -13,13 +14,18 @@ import (
 	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hjm-chat/hjm-chat/apps/server/internal/bus"
 )
 
-const defaultOrigins = "http://localhost:1420,http://127.0.0.1:1420,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
+const defaultOrigins = "http://localhost:1420,http://127.0.0.1:1420,tauri://localhost,http://tauri.localhost,https://tauri.localhost,http://localhost:1421,http://127.0.0.1:1421"
 
 type Config struct {
 	ServerAddr          string
 	DatabaseURL         string
+	RedisURL            string
+	TrustedProxies      []netip.Prefix
+	RateLimitRPM        int
 	JWTSecret           string
 	RefreshTokenTTL     time.Duration
 	BootstrapAdminEmail string
@@ -32,6 +38,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		ServerAddr:          env("SERVER_ADDR", ":8080"),
 		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		RedisURL:            os.Getenv("REDIS_URL"),
 		JWTSecret:           os.Getenv("JWT_SECRET"),
 		BootstrapAdminEmail: strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),
 	}
@@ -42,6 +49,20 @@ func Load() (Config, error) {
 	if _, err := databaseName(cfg.DatabaseURL); err != nil {
 		return Config{}, fmt.Errorf("DATABASE_URL: %w", err)
 	}
+	if cfg.RedisURL != "" {
+		if err := bus.ValidateRedisURL(cfg.RedisURL); err != nil {
+			return Config{}, fmt.Errorf("REDIS_URL: %w", err)
+		}
+	}
+	cfg.TrustedProxies, err = trustedProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	rpm, err := strconv.ParseUint(env("RATE_LIMIT_RPM", "60"), 10, 16)
+	if err != nil || rpm > 10000 {
+		return Config{}, fmt.Errorf("RATE_LIMIT_RPM must be a whole number from 0 to 10000")
+	}
+	cfg.RateLimitRPM = int(rpm)
 	if len(strings.TrimSpace(cfg.JWTSecret)) < 32 {
 		return Config{}, fmt.Errorf("JWT_SECRET must contain at least 32 non-padding bytes")
 	}
@@ -77,6 +98,29 @@ func Load() (Config, error) {
 		cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, origin)
 	}
 	return cfg, nil
+}
+
+func trustedProxies(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for value := range strings.SplitSeq(raw, ",") {
+		value = strings.TrimSpace(value)
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			ip, err := netip.ParseAddr(value)
+			if err != nil || ip.Zone() != "" {
+				return nil, fmt.Errorf("TRUSTED_PROXIES must contain comma-separated IP addresses or CIDRs")
+			}
+			prefix = netip.PrefixFrom(ip, ip.BitLen())
+		}
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 func uploadDir(raw string) (string, error) {

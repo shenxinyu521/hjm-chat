@@ -47,9 +47,14 @@ func run(ctx context.Context) error {
 	if err := db.Migrate(startup, pool); err != nil {
 		return fmt.Errorf("initialize database: %w", err)
 	}
+	events, err := newEventBus(startup, cfg.RedisURL)
 	cancel()
+	if err != nil {
+		return fmt.Errorf("initialize event bus: %w", err)
+	}
 
-	events := bus.NewMemoryBus()
+	// serve drains HTTP before these defers run in reverse order. Both
+	// WebSocket gateways may still publish events while they shut down.
 	defer func() {
 		if err := events.Close(); err != nil {
 			slog.Error("close event bus", "error", err)
@@ -70,6 +75,8 @@ func run(ctx context.Context) error {
 	srv := newHTTPServer(cfg.ServerAddr, httpapi.NewRouter(httpapi.RouterOptions{
 		DB:                    pool,
 		AllowedOrigins:        cfg.CORSAllowedOrigins,
+		RateLimitRPM:          cfg.RateLimitRPM,
+		TrustedProxies:        cfg.TrustedProxies,
 		Services:              services,
 		ClientWS:              clientWS,
 		MountAgentRoutes:      agent.NewHTTPHandler(agents).MountRoutes,
@@ -84,6 +91,19 @@ func run(ctx context.Context) error {
 	return serve(ctx, srv, listener)
 }
 
+func newEventBus(startup context.Context, redisURL string) (bus.EventBus, error) {
+	if redisURL == "" {
+		slog.Info("event bus initialized", "event_bus", "memory")
+		return bus.NewMemoryBus(), nil
+	}
+	events, err := bus.NewRedisBus(startup, redisURL)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("event bus initialized", "event_bus", "redis")
+	return events, nil
+}
+
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -96,20 +116,27 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 func serve(ctx context.Context, srv *http.Server, listener net.Listener) error {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
+	var serveErr error
 	select {
-	case err := <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve HTTP: %w", err)
+	case serveErr = <-done:
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			return nil
 		}
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			return fmt.Errorf("shut down HTTP: %w", errors.Join(err, srv.Close()))
-		}
-		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("stop HTTP listener: %w", err)
-		}
 	}
-	return nil
+	// Accept can fail permanently while previously accepted requests still
+	// use the gateways, bus and pool. Drain them on either exit path.
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	shutdownErr := srv.Shutdown(shutdown)
+	if shutdownErr != nil {
+		shutdownErr = fmt.Errorf("shut down HTTP: %w", errors.Join(shutdownErr, srv.Close()))
+	}
+	if serveErr == nil {
+		serveErr = <-done
+	}
+	if !errors.Is(serveErr, http.ErrServerClosed) {
+		return errors.Join(fmt.Errorf("serve HTTP: %w", serveErr), shutdownErr)
+	}
+	return shutdownErr
 }

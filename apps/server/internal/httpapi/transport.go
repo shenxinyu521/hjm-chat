@@ -4,7 +4,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 
@@ -49,11 +48,7 @@ func ack(err error) (any, error) {
 }
 
 func (r request) admin() service.AdminActor {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	return service.AdminActor{ID: r.user.ID, IP: ip}
+	return service.AdminActor{ID: r.user.ID, IP: requestIP(r.Request)}
 }
 
 func parseID(raw string) (uuid.UUID, error) {

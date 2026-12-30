@@ -1,13 +1,35 @@
 {
   "name": "@hjm/admin",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "HJM·CHAT v0.2 Web 管理后台占位",
+  "type": "module",
+  "description": "HJM·CHAT 独立 Web 管理后台",
   "scripts": {
-    "typecheck": "pnpm run check:placeholder",
-    "lint": "pnpm run check:placeholder",
-    "test": "pnpm run check:placeholder",
-    "build": "pnpm run check:placeholder",
-    "check:placeholder": "node -e \"require('node:assert').ok(require('node:fs').readFileSync('README.md','utf8').includes(require('./package.json').name))\""
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hjm/protocol": "workspace:*",
+    "lucide-react": "^0.562.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "zustand": "^5.0.9"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "^16.3.1",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.4.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "jsdom": "^27.3.0",
+    "tailwindcss": "^4.1.18",
+    "vite": "^8.4.6"
   }
 }
