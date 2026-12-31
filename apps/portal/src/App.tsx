@@ -4,13 +4,33 @@ import {
   Moon, RefreshCw, ShieldCheck, Sun, Zap,
 } from "lucide-react";
 import {
-  bundledChangelog, formatBytes, GITHUB_RELEASES_URL, loadPortalData,
-  type ChangelogData, type ReleaseManifest,
+  bundledChangelog, formatBytes, GITHUB_RELEASES_URL, loadPortalData, resolveArtifact,
+  type ChangelogData, type MacArchKey, type ReleaseManifest,
 } from "./lib/releases";
 
 type Theme = "dark" | "light";
 const THEME_KEY = "hjm-portal.theme";
 const XATTR_CMD = "xattr -cr /Applications/HJM·CHAT.app";
+
+const ARCH_OPTIONS: ReadonlyArray<{
+  key: MacArchKey;
+  tabLabel: string;
+  heading: string;
+  archTag: string;
+}> = [
+  {
+    key: "darwin_aarch64",
+    tabLabel: "Apple Silicon (M1–M4)",
+    heading: "macOS · Apple Silicon (M1–M4)",
+    archTag: "arm64",
+  },
+  {
+    key: "darwin_x86_64",
+    tabLabel: "Intel (x86_64)",
+    heading: "macOS · Intel (x86_64)",
+    archTag: "x86_64",
+  },
+];
 
 function resolveInitialTheme(): Theme {
   try {
@@ -34,6 +54,7 @@ function renderInlineCode(text: string): ReactNode[] {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(resolveInitialTheme);
+  const [selectedArch, setSelectedArch] = useState<MacArchKey>("darwin_aarch64");
   const [manifest, setManifest] = useState<ReleaseManifest | null>(null);
   const [changelog, setChangelog] = useState<ChangelogData>(bundledChangelog);
   const [serviceOnline, setServiceOnline] = useState<boolean | null>(null);
@@ -81,8 +102,10 @@ export default function App() {
 
   const latestVersion = manifest?.version ?? changelog.latest;
   const latestDate = manifest?.pub_date?.slice(0, 10) ?? changelog.releases[0]?.date ?? "";
-  const downloadHref = manifest?.dmg.url ?? GITHUB_RELEASES_URL;
-  const isDirectDmg = !!manifest?.dmg.url;
+  const activeOption = ARCH_OPTIONS.find((item) => item.key === selectedArch) ?? ARCH_OPTIONS[0]!;
+  const artifact = resolveArtifact(manifest, selectedArch);
+  const downloadHref = artifact?.url ?? GITHUB_RELEASES_URL;
+  const isDirectDmg = !!artifact?.url;
 
   return (
     <div className="portal-page">
@@ -129,23 +152,41 @@ export default function App() {
 
           <h1>克制、极速的 macOS 多人即时通讯</h1>
           <p className="hero-lead">
-            原生 Apple Silicon 桌面体验，集成全文检索、离线缓存、群治理与开放 Agent 协作，内置签名校验在线自动更新。
+            原生支持 Apple Silicon 与 Intel 芯片 Mac，集成全文检索、离线缓存、群治理与开放 Agent 协作，内置签名校验在线自动更新。
           </p>
 
           <div className="download-card">
+            <div className="arch-tabs" role="tablist" aria-label="选择 Mac 芯片架构">
+              {ARCH_OPTIONS.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedArch === option.key}
+                  className="arch-tab"
+                  onClick={() => {
+                    setSelectedArch(option.key);
+                    setCopiedKey(null);
+                  }}
+                >
+                  {option.tabLabel}
+                </button>
+              ))}
+            </div>
+
             <div className="download-primary-row">
               <div className="download-primary-copy">
-                <strong>macOS (Apple Silicon · M1–M4)</strong>
+                <strong>{activeOption.heading}</strong>
                 <span>
-                  {manifest
-                    ? `v${manifest.version} · macOS ${manifest.min_macos}+ · ${formatBytes(manifest.dmg.size_bytes)}`
-                    : `v${latestVersion} · macOS 13.0+ · arm64`}
+                  {artifact
+                    ? `v${latestVersion} · macOS ${manifest?.min_macos ?? "13.0"}+ · ${activeOption.archTag} · ${formatBytes(artifact.size_bytes)}`
+                    : `v${latestVersion} · macOS 13.0+ · ${activeOption.archTag}`}
                 </span>
               </div>
               <a
                 className="download-btn"
                 href={downloadHref}
-                download={isDirectDmg ? manifest.dmg.filename : undefined}
+                download={isDirectDmg ? artifact.filename : undefined}
                 target={isDirectDmg ? undefined : "_blank"}
                 rel={isDirectDmg ? undefined : "noopener noreferrer"}
               >
@@ -154,19 +195,19 @@ export default function App() {
               </a>
             </div>
 
-            {manifest && (
+            {artifact && (
               <div className="download-meta-bar">
                 <button
                   type="button"
                   className="sha-pill"
                   title="点击复制完整 SHA-256"
-                  onClick={() => void copyText("sha", manifest.dmg.sha256)}
+                  onClick={() => void copyText("sha", artifact.sha256)}
                 >
                   <span>SHA-256</span>
-                  <code>{manifest.dmg.sha256}</code>
+                  <code>{artifact.sha256}</code>
                   {copiedKey === "sha" ? <Check size={12} /> : <Copy size={12} />}
                 </button>
-                {manifest.checksums_url && (
+                {manifest?.checksums_url && (
                   <a className="meta-link" href={manifest.checksums_url} target="_blank" rel="noopener noreferrer">
                     校验清单<ArrowUpRight size={12} />
                   </a>
@@ -194,7 +235,7 @@ export default function App() {
                   </button>
                 </div>
                 <p>
-                  从 <strong>v1.1.0</strong> 起，客户端已内置基于 Ed25519 签名校验的在线自动更新，后续版本可直接在应用内「设置 → 关于与更新」或菜单栏一键升级。
+                  不确定自己的 Mac 芯片类型？点击左上角苹果菜单 →「关于本机」：显示 <strong>Apple M1/M2/M3/M4</strong> 请选 Apple Silicon，显示 <strong>Intel</strong> 请选 Intel (x86_64)。安装后将按芯片自动在线更新。
                 </p>
               </div>
             </details>

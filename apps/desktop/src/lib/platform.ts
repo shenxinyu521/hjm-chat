@@ -45,7 +45,7 @@ export async function getAppMeta(): Promise<AppMeta> {
     const meta = await invokeSafely("get_app_meta");
     if (typeof meta?.version === "string" && typeof meta.platform === "string") return meta;
   }
-  return { version: "1.1.0", platform: "web" };
+  return { version: "1.1.1", platform: "web" };
 }
 
 // An opaque body hides NSVisualEffectView even with a transparent WKWebView.

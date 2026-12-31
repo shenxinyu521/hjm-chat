@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(config.product_name.as_deref(), Some("HJM·CHAT"));
         assert_eq!(config.identifier, "com.hjmchat.desktop");
         assert_eq!(config.version.as_deref(), Some(get_app_meta().version));
-        assert_eq!(config.version.as_deref(), Some("1.1.0"));
+        assert_eq!(config.version.as_deref(), Some("1.1.1"));
         assert!(config.bundle.active);
 
         // generate_context! omits build-only macOS settings from the runtime config.

@@ -169,7 +169,7 @@ describe("SettingsModal and ChangelogModal update UX", () => {
 
     render(<SettingsModal user={testUser} />);
     expect(screen.getByText("关于与更新")).toBeInTheDocument();
-    expect(screen.getByText("v1.1.0")).toBeInTheDocument();
+    expect(screen.getByText("v1.1.1")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
     await screen.findByText("当前已是最新版本");
@@ -181,7 +181,8 @@ describe("SettingsModal and ChangelogModal update UX", () => {
   it("renders bundled changelog entries cleanly in ChangelogModal", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
     render(<ChangelogModal />);
-    expect(screen.getByText("当前版本 v1.1.0")).toBeInTheDocument();
+    expect(screen.getByText("当前版本 v1.1.1")).toBeInTheDocument();
+    expect(screen.getByText("v1.1.1")).toBeInTheDocument();
     expect(screen.getByText("v1.1.0")).toBeInTheDocument();
     expect(screen.getByText("v1.0.0")).toBeInTheDocument();
     await waitFor(() => expect(useUpdateStore.getState().loadingChangelog).toBe(false));

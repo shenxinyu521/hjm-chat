@@ -1,6 +1,6 @@
 {
   "name": "@hjm/portal",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "HJM·CHAT 公网下载页与更新日志门户",

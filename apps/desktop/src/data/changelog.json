@@ -1,6 +1,31 @@
 {
-  "latest": "1.1.0",
+  "latest": "1.1.1",
   "releases": [
+    {
+      "version": "1.1.1",
+      "date": "2026-12-31",
+      "sections": [
+        {
+          "title": "新增",
+          "items": [
+            "新增 macOS Intel（`x86_64`）原生安装包（`HJM-CHAT_1.1.1_x64.dmg`）与在线自动更新通道（`darwin-x86_64`），全面支持 Apple Silicon 与 Intel 芯片 Mac。",
+            "官网下载门户新增芯片架构切换器（Apple Silicon M1–M4 / Intel x86_64），分别展示对应安装包大小与 SHA-256 校验和。"
+          ]
+        },
+        {
+          "title": "优化",
+          "items": [
+            "落地机同步脚本改为按 `SHA256SUMS.txt` 清单自动拉取并校验全部多架构发布产物，升级更稳健。"
+          ]
+        },
+        {
+          "title": "修复",
+          "items": [
+            "修复网关 `/releases/*.json` 缓存与 CORS 匹配优先级，确保在线更新清单实时生效且桌面端可跨域拉取远程更新日志。"
+          ]
+        }
+      ]
+    },
     {
       "version": "1.1.0",
       "date": "2026-12-30",
